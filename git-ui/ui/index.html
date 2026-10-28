@@ -59,9 +59,11 @@ try{var t=localStorage.getItem('gy-theme');if(!t)t=matchMedia('(prefers-color-sc
         <p class="hint">مسیر پوشهٔ پروژهٔ ربات را وارد کنید (پوشه‌ای که main.py در آن است). اگر این برنامه را داخل پوشهٔ پروژه کپی کرده باشید، مسیر از قبل پر است.</p>
         <div class="row">
           <input id="pickPath" type="text" dir="ltr" placeholder="مثال:  C:\SupportBot" spellcheck="false">
+          <button class="ghost" id="pickBrowse">انتخاب پوشه…</button>
           <button class="primary" id="pickOpen">باز کردن</button>
           <button class="ghost hidden" id="pickInit">ساخت مخزن گیت</button>
         </div>
+        <p class="hint">با «انتخاب پوشه…» پنجرهٔ ویندوز باز می‌شود و پوشهٔ پروژه را کلیک می‌کنید — بدون تایپ مسیر.</p>
         <div id="pickNote" class="note hidden"></div>
       </div>
 
@@ -107,17 +109,17 @@ try{var t=localStorage.getItem('gy-theme');if(!t)t=matchMedia('(prefers-color-sc
     <section id="view-commit" class="hidden">
       <div class="cols2">
         <div class="card">
-          <h3>آمادهٔ ثبت <button class="mini ghost" data-stageall>ثبت همه ↓</button></h3>
+          <h3>آمادهٔ ثبت <button class="mini ghost" data-unall>خروج همه</button></h3>
           <ul class="filelist" id="cStaged"><li class="empty">چیزی آمادهٔ ثبت نیست</li></ul>
         </div>
         <div class="card">
-          <h3>تغییر یافته <button class="mini ghost" data-stageall2>ثبت همه ↓</button></h3>
+          <h3>تغییر یافته <button class="mini ghost" data-stageall2>آماده‌سازی همه ↓</button></h3>
           <ul class="filelist" id="cUnstaged"><li class="empty">تغییری نیست</li></ul>
         </div>
       </div>
       <div class="cols2">
         <div class="card">
-          <h3>فایل‌های جدید <button class="mini ghost" data-stageall3>ثبت همه ↓</button></h3>
+          <h3>فایل‌های جدید <button class="mini ghost" data-stageall3>آماده‌سازی همه ↓</button></h3>
           <ul class="filelist" id="cUntracked"><li class="empty">فایل جدیدی نیست</li></ul>
         </div>
         <div class="card">

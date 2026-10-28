@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import queue
 import re
 import shutil
 import subprocess
@@ -446,6 +447,44 @@ def api_stage(body: dict):
     return {"ok": ok(rc)} if ok(rc) else {"error": friendly(err)}
 
 
+def api_pick_folder(h, body):
+    """پنجرهٔ بومی انتخاب پوشه (tkinter — جزو پایتون) روی همان رایانه‌ای که ابزار اجرا می‌شود."""
+    def _dialog(q):
+        try:
+            import tkinter as tk
+            from tkinter import filedialog
+            root = tk.Tk()
+            root.withdraw()
+            root.attributes("-topmost", True)
+            root.update()
+            path = filedialog.askdirectory(
+                title="پوشهٔ پروژه را انتخاب کنید",
+                initialdir=_repo.get("root") or os.getcwd())
+            try:
+                root.destroy()
+            except Exception:
+                pass
+            q.put(path or "")
+        except Exception:
+            q.put(None)
+    q = queue.Queue()
+    threading.Thread(target=_dialog, args=(q,), daemon=True).start()
+    result = {"ok": False, "reason": "unsupported",
+              "error": "پنجرهٔ انتخاب پوشه در این سیستم در دسترس نیست؛ مسیر را دستی وارد کنید."}
+    try:
+        path = q.get(timeout=600)  # حداکثر ۱۰ دقیقه منتظر انتخاب کاربر
+        if path is None:
+            pass
+        elif path == "":
+            result = {"ok": True, "path": "", "canceled": True}  # کاربر انصراف داد
+        else:
+            result = {"ok": True, "path": os.path.normpath(path)}
+    except queue.Empty:
+        result = {"ok": False, "reason": "timeout",
+                  "error": "زمان انتظار برای انتخاب پوشه تمام شد؛ دوباره تلاش کنید."}
+    return result
+
+
 def api_unstage(body: dict):
     root = _repo.get("root")
     if not root:
@@ -781,6 +820,7 @@ ROUTES_GET = {
 
 ROUTES_POST = {
     "/api/repo/open": api_repo_open,
+    "/api/pick-folder": api_pick_folder,
     "/api/repo/init": api_repo_init,
     "/api/identity": api_identity,
     "/api/stage": api_stage,

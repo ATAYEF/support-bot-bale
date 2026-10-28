@@ -653,6 +653,19 @@ function bind() {
     try { localStorage.setItem('gy-theme', nxt); } catch (e) {}
   });
 
+  async function pickBrowseFolder() {
+    const j = await api('POST', '/api/pick-folder', {});
+    if (j && j.ok && j.path) {
+      $('#pickPath').value = j.path;
+      openRepo();
+    } else if (j && j.ok) {
+      /* در پنجرهٔ ویندوز انصراف داده شد */
+    } else {
+      toast((j && j.error) || 'پنجرهٔ انتخاب پوشه در دسترس نیست؛ مسیر را دستی وارد کنید.', 'err');
+      $('#pickPath').focus();
+    }
+  }
+  $('#pickBrowse').addEventListener('click', pickBrowseFolder);
   $('#pickOpen').addEventListener('click', openRepo);
   $('#pickInit').addEventListener('click', initBackend);
   $('#pickPath').addEventListener('keydown', (e) => { if (e.key === 'Enter') openRepo(); });
@@ -667,13 +680,18 @@ function bind() {
   $('#hGoGithub').addEventListener('click', () => showView('github'));
 
   document.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-st],[data-un],[data-stageall],[data-stageall2],[data-stageall3],[data-gomerge],[data-br],[data-go],[data-del]');
+    const t = e.target.closest('[data-st],[data-un],[data-stageall2],[data-stageall3],[data-unall],[data-gomerge],[data-br],[data-go],[data-del]');
     if (!t) return;
     if (t.dataset.st !== undefined && t.dataset.st) stageFiles([t.dataset.st]);
     else if (t.dataset.un !== undefined && t.dataset.un) unstageFiles([t.dataset.un]);
-    else if (t.hasAttribute('data-stageall') || t.hasAttribute('data-stageall2') || t.hasAttribute('data-stageall3')) {
+    else if (t.hasAttribute('data-stageall2') || t.hasAttribute('data-stageall3')) {
       const st = S.status || {};
-      stageFiles([...(st.unstaged || []), ...(st.untracked || [])].map((x) => x.path));
+      const list = t.hasAttribute('data-stageall2') ? (st.unstaged || []) : (st.untracked || []);
+      stageFiles(list.map((x) => x.path));
+    }
+    else if (t.hasAttribute('data-unall')) {
+      const st = S.status || {};
+      unstageFiles((st.staged || []).map((x) => x.path));
     }
     else if (t.hasAttribute('data-gomerge')) showView('merge');
     else if (t.dataset.br) { $('#brName').value = t.dataset.br; $('#brName').focus(); }
