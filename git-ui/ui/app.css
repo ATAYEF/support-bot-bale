@@ -125,6 +125,12 @@ textarea{width:100%;resize:vertical;line-height:1.6}
 .badge.mod{background:var(--warn-bg);color:var(--warn)}
 .badge.new{background:var(--ok-bg);color:var(--ok)}
 .badge.conf{background:var(--danger-bg);color:var(--danger)}
+.badge.same{background:var(--panel2);color:var(--muted)}
+/* ─── صندوق فایل‌های نو ─── */
+#inTable input[type="checkbox"]{width:16px;height:16px;accent-color:var(--accent);cursor:pointer}
+#inTable td{vertical-align:middle}
+#inTable td:first-child{text-align:center;width:2.2rem}
+#inCounts{font-weight:400;font-size:.8rem}
 .filelist.sel li{cursor:pointer;border:1px solid transparent}
 .filelist.sel li.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
 

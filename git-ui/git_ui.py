@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import os
 import queue
@@ -38,6 +39,27 @@ _lock = threading.RLock()            # قفل سراسری عملیات گیت (
 _repo: dict = {"root": None}         # ریشهٔ مخزن فعال
 _token: dict = {"value": None}       # توکن گیت‌هاب فقط در حافظهٔ همین اجرا
 _termlog: deque = deque(maxlen=80)   # آخرین دستورهای اجراشده برای نمایش
+_CFG_FILE = Path(__file__).resolve().parent / "git_ui_config.json"
+_cfg: dict = {}                      # تنظیمات سبک ابزار (مثل مسیر پوشهٔ واسط هوش مصنوعی)
+
+
+def _load_cfg():
+    global _cfg
+    try:
+        _cfg = json.loads(_CFG_FILE.read_text(encoding="utf-8")) or {}
+    except Exception:
+        _cfg = {}
+
+
+def _save_cfg():
+    try:
+        _CFG_FILE.write_text(json.dumps(_cfg, ensure_ascii=False, indent=2),
+                             encoding="utf-8")
+    except Exception:
+        pass
+
+
+_load_cfg()
 
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -56,6 +78,7 @@ GITIGNORE_TEMPLATE = """# ─── رمزها و تنظیمات محلی (هر�
 *.local
 admin_settings.json
 admin_access.json
+git_ui_config.json
 
 # ─── دیتابیس و داده‌های زمان اجرا ───
 bot_data.sqlite3
@@ -357,6 +380,7 @@ def api_env():
         "port": HANDLER.port,
         "defaultPath": str(Path(__file__).resolve().parent),
         "home": str(Path.home()),
+        "inboxPath": _cfg.get("inboxPath") or None,
     }
 
 
@@ -448,7 +472,12 @@ def api_stage(body: dict):
 
 
 def api_pick_folder(h, body):
-    """پنجرهٔ بومی انتخاب پوشه (tkinter — جزو پایتون) روی همان رایانه‌ای که ابزار اجرا می‌شود."""
+    """پنجرهٔ بومی انتخاب پوشه (tkinter — جزو پایتون) روی همان رایانه‌ای که ابزار اجرا می‌شود.
+    بدنهٔ اختیاری: {"title": ...، "initial": مسیر شروع} — برای هم پوشهٔ پروژه و هم پوشهٔ واسط."""
+    dlg_title = (body.get("title") or "پوشهٔ پروژه را انتخاب کنید")
+    initialdir = (body.get("initial") or _repo.get("root")
+                  or _cfg.get("inboxPath") or os.getcwd())
+
     def _dialog(q):
         try:
             import tkinter as tk
@@ -458,8 +487,8 @@ def api_pick_folder(h, body):
             root.attributes("-topmost", True)
             root.update()
             path = filedialog.askdirectory(
-                title="پوشهٔ پروژه را انتخاب کنید",
-                initialdir=_repo.get("root") or os.getcwd())
+                title=dlg_title,
+                initialdir=initialdir if Path(initialdir).is_dir() else os.getcwd())
             try:
                 root.destroy()
             except Exception:
@@ -800,6 +829,182 @@ def api_termlog():
     return {"items": list(_termlog)}
 
 
+# ─────────────────────── صندوق فایل‌های نو (پوشهٔ واسط) ───────────────────────
+
+def _inside(base: Path, target: Path) -> bool:
+    """بررسی اینکه مسیر هدف واقعاً داخل پوشهٔ پایه است (ضد خروج از مسیر)."""
+    try:
+        return str(target.resolve()).startswith(str(base.resolve()) + os.sep)
+    except Exception:
+        return False
+
+
+def _clean_rel(raw: str) -> str | None:
+    """مسیر نسبی امن (با /) — در صورت مشکوک بودن None برمی‌گرداند."""
+    rel = str(raw or "").strip().replace("\\", "/").lstrip("/")
+    if not rel or rel.endswith("/"):
+        return None
+    parts = rel.split("/")
+    if any(p in ("", ".", "..") for p in parts) or parts[0] == ".git":
+        return None
+    return rel
+
+
+def _looks_binary(path: Path) -> bool:
+    try:
+        with open(path, "rb") as f:
+            return b"\x00" in f.read(8000)
+    except Exception:
+        return True
+
+
+def api_inbox_set(body: dict):
+    """ثبت و به‌خاطرسپاری پوشهٔ واسط فایل‌های نو برای اجراهای بعدی."""
+    p = (body.get("path") or "").strip()
+    if not p or not Path(p).is_dir():
+        return {"error": "این مسیر یک پوشهٔ معتبر نیست."}
+    p = os.path.normpath(p)
+    _cfg["inboxPath"] = p
+    _save_cfg()
+    return {"ok": True, "path": p}
+
+
+INBOX_COMPARE_CAP = 30 * 1024 * 1024   # سقف مقایسهٔ متنی هر فایل
+INBOX_MAX_FILES = 800                  # سقف تعداد فایل فهرست‌شده
+
+
+def api_inbox_scan(body: dict):
+    """فهرست فایل‌های پوشهٔ واسط + مقایسهٔ تک‌تک با نسخهٔ موجود در پروژه."""
+    inbox = (body.get("path") or _cfg.get("inboxPath") or "").strip()
+    if not inbox or not Path(inbox).is_dir():
+        return {"error": "پوشهٔ فایل‌های نو معتبر نیست؛ آن را انتخاب کنید."}
+    root = _repo.get("root")
+    if not root:
+        return {"error": "اول پوشهٔ پروژه را در «خانه» باز کنید."}
+    base = Path(inbox).resolve()
+    rroot = Path(root).resolve()
+    files, total = [], 0
+    for dp, dns, fns in os.walk(base):
+        dns[:] = sorted(d for d in dns
+                        if not d.startswith(".") and d != "__pycache__")
+        for fn in sorted(fns):
+            if fn.startswith("."):
+                continue                      # فایل‌های مخفی سیستم جایی در پروژه ندارند
+            fp = Path(dp) / fn
+            try:
+                rel = fp.relative_to(base).as_posix()
+                st_info = fp.stat()
+                size, mt = st_info.st_size, st_info.st_mtime
+            except Exception:
+                continue
+            total += 1
+            if total > INBOX_MAX_FILES:
+                break
+            rec = {"rel": rel, "size": size,
+                   "mtime": datetime.fromtimestamp(mt).isoformat(timespec="seconds")}
+            if size > INBOX_COMPARE_CAP:
+                rec.update({"status": "big", "binary": True})
+            else:
+                dst = rroot.joinpath(*rel.split("/"))
+                if not dst.is_file():
+                    rec.update({"status": "new", "binary": _looks_binary(fp)})
+                else:
+                    try:
+                        same = dst.read_bytes() == fp.read_bytes()
+                    except Exception:
+                        same = False
+                    rec.update({"status": "same" if same else "changed",
+                                "binary": _looks_binary(fp) or _looks_binary(dst)})
+            files.append(rec)
+        if total > INBOX_MAX_FILES:
+            break
+    order = {"changed": 0, "new": 1, "big": 2, "same": 3}
+    files.sort(key=lambda f: (order.get(f["status"], 4), f["rel"]))
+    return {"inbox": str(base), "root": root, "files": files,
+            "truncated": total > INBOX_MAX_FILES}
+
+
+def api_inbox_diff(body: dict):
+    """تفاضل متنی یک فایل پوشهٔ واسط با نسخهٔ همان فایل در پروژه."""
+    root = _repo.get("root")
+    if not root:
+        return {"error": "اول پوشهٔ پروژه را در «خانه» باز کنید."}
+    inbox = _cfg.get("inboxPath") or ""
+    if not inbox or not Path(inbox).is_dir():
+        return {"error": "اول پوشهٔ فایل‌های نو را انتخاب کنید."}
+    rel = _clean_rel(body.get("rel"))
+    if not rel:
+        return {"error": "مسیر فایل نامعتبر است."}
+    base = Path(inbox).resolve()
+    src = base.joinpath(*rel.split("/"))
+    if not _inside(base, src) or not src.is_file():
+        return {"error": "فایل در پوشهٔ فایل‌های نو پیدا نشد؛ «مقایسه با پروژه» را دوباره بزنید."}
+    dst = Path(root).resolve().joinpath(*rel.split("/"))
+    exists = dst.is_file() and _inside(Path(root).resolve(), dst)
+    try:
+        sb = src.read_bytes()
+        db = dst.read_bytes() if exists else b""
+    except Exception as e:
+        return {"error": f"خواندن فایل ممکن نشد: {e}"}
+    if b"\x00" in sb[:8000] or (exists and b"\x00" in db[:8000]):
+        return {"binary": True, "projectExists": exists,
+                "text": "",
+                "note": "حداقل یکی از دو نسخه باینری است؛ مقایسهٔ متنی ممکن نیست. اگر مطمئنید نسخهٔ نو درست است، «انتقال» را بزنید."}
+    a = decode(db).splitlines()
+    b = decode(sb).splitlines()
+    if exists and a == b:
+        return {"same": True, "projectExists": True, "text": ""}
+    diff = difflib.unified_diff(
+        a, b,
+        fromfile=(f"پروژه (فعلی) — {rel}" if exists
+                  else f"(در پروژه موجود نیست) — {rel}"),
+        tofile=f"فایل نو (پوشهٔ واسط) — {rel}", lineterm="")
+    text = "\n".join(diff)
+    if len(text) > 200_000:
+        text = text[:200_000] + "\n… (تفاضل بسیار طولانی بود و کوتاه شد)"
+    return {"text": text, "projectExists": exists, "same": False}
+
+
+def api_inbox_transfer(body: dict):
+    """کپی فایل‌های انتخابی از پوشهٔ واسط به پروژه (فایل موجود جایگزین می‌شود)."""
+    root = _repo.get("root")
+    if not root:
+        return {"error": "اول پوشهٔ پروژه را در «خانه» باز کنید."}
+    inbox = _cfg.get("inboxPath") or ""
+    if not inbox or not Path(inbox).is_dir():
+        return {"error": "اول پوشهٔ فایل‌های نو را انتخاب کنید."}
+    files = body.get("files") or []
+    if not files:
+        return {"error": "فایلی انتخاب نشده است."}
+    base = Path(inbox).resolve()
+    rroot = Path(root).resolve()
+    results, n = [], 0
+    for raw in files:
+        rel = _clean_rel(raw)
+        if not rel:
+            results.append({"rel": str(raw), "ok": False, "error": "مسیر نامعتبر است."})
+            continue
+        src = base.joinpath(*rel.split("/"))
+        dst = rroot.joinpath(*rel.split("/"))
+        if not _inside(base, src) or not src.is_file():
+            results.append({"rel": rel, "ok": False,
+                            "error": "در پوشهٔ واسط پیدا نشد."})
+            continue
+        if not _inside(rroot, dst):
+            results.append({"rel": rel, "ok": False,
+                            "error": "مقصد داخل پروژه نیست."})
+            continue
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            n += 1
+            results.append({"rel": rel, "ok": True})
+        except Exception as e:
+            results.append({"rel": rel, "ok": False,
+                            "error": "کپی نشد (فایل قفل باشد؟): " + str(e)})
+    return {"ok": n > 0 and n == len(files), "copied": n, "results": results}
+
+
 # ───────────────────────────── سرور HTTP ─────────────────────────────
 
 ROUTES_GET = {
@@ -847,6 +1052,10 @@ ROUTES_POST = {
     "/api/push": api_push,
     "/api/pull": api_pull,
     "/api/ignore": lambda h, b: api_ignore(b),
+    "/api/inbox/set": api_inbox_set,
+    "/api/inbox/scan": api_inbox_scan,
+    "/api/inbox/diff": api_inbox_diff,
+    "/api/inbox/transfer": api_inbox_transfer,
 }
 
 

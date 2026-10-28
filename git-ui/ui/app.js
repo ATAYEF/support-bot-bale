@@ -24,6 +24,12 @@ function toast(msg, kind = '') {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (t.className = 'toast'), 2600);
 }
+function faSize(n) {
+  if (n == null || isNaN(n)) return '';
+  if (n < 1024) return faNum(n) + ' بایت';
+  if (n < 1048576) return faNum((n / 1024).toFixed(1)) + ' کیلوبایت';
+  return faNum((n / 1048576).toFixed(1)) + ' مگابایت';
+}
 
 async function api(method, path, body) {
   const opt = { method, headers: {} };
@@ -42,7 +48,7 @@ async function api(method, path, body) {
 const S = {
   root: null, status: null, lastCommit: null, remote: null,
   refs: null, log: [], selCommit: null, mgFile: null,
-  merging: false, env: null,
+  merging: false, env: null, inbox: null,
 };
 
 const GITIGNORE_TEMPLATE = `# ─── رمزها و تنظیمات محلی (هرگز وارد مخزن نشوند) ───
@@ -51,6 +57,7 @@ const GITIGNORE_TEMPLATE = `# ─── رمزها و تنظیمات محلی (�
 *.local
 admin_settings.json
 admin_access.json
+git_ui_config.json
 
 # ─── دیتابیس و داده‌های زمان اجرا ───
 bot_data.sqlite3
@@ -179,6 +186,103 @@ async function openRepo() {
     note.textContent = j.note || 'این پوشه مخزن گیت نیست.';
     $('#pickInit').classList.toggle('hidden', !j.dirExists);
   }
+}
+
+/* ═══════════ فایل‌های نو (پوشهٔ واسط هوش مصنوعی) ═══════════ */
+const IN_ST = {
+  new:     { t: 'جدید', cls: 'new' },
+  changed: { t: 'تغییر یافته', cls: 'mod' },
+  big:     { t: 'بزرگ — مقایسهٔ متنی نشد', cls: 'mod' },
+  same:    { t: 'یکسان با پروژه', cls: 'same' },
+};
+LOADERS.inbox = async function () {
+  await loadSummary();
+  if (!$('#inPath').value.trim() && S.env && S.env.inboxPath)
+    $('#inPath').value = S.env.inboxPath;
+  if ($('#inPath').value.trim() && S.root) inboxScan();   // اسکن خودکار هنگام آمدن به صفحه
+};
+async function inboxScan() {
+  if (!S.root) { toast('اول پوشهٔ پروژه را در «خانه» باز کنید', 'bad'); return; }
+  const p = $('#inPath').value.trim();
+  if (!p) { toast('اول پوشهٔ فایل‌های نو را انتخاب کنید', 'bad'); return; }
+  const j = await api('POST', '/api/inbox/scan', { path: p });
+  if (j && j.error) { $('#inSummaryCard').classList.add('hidden'); return; }
+  S.inbox = j;
+  renderInbox();
+}
+function renderInbox() {
+  const j = S.inbox;
+  if (!j) return;
+  const files = j.files || [];
+  const cnt = { new: 0, changed: 0, same: 0, big: 0 };
+  files.forEach((f) => { if (cnt[f.status] !== undefined) cnt[f.status]++; });
+  const parts = [];
+  if (cnt.changed) parts.push(`${faNum(cnt.changed)} فایل تغییر یافته`);
+  if (cnt.new) parts.push(`${faNum(cnt.new)} فایل جدید`);
+  if (cnt.big) parts.push(`${faNum(cnt.big)} فایل بزرگ`);
+  if (cnt.same) parts.push(`${faNum(cnt.same)} فایل یکسان`);
+  $('#inCounts').textContent = parts.length ? '— ' + parts.join(' • ') : '';
+  $('#inSummaryCard').classList.remove('hidden');
+  $('#inDiffCard').classList.add('hidden');
+  const tb = $('#inBody');
+  tb.innerHTML = '';
+  if (!files.length) {
+    tb.innerHTML = '<tr><td colspan="6" class="hint">پوشه خالی است — فایلی برای مقایسه نیست.</td></tr>';
+    return;
+  }
+  files.forEach((f) => {
+    const tr = document.createElement('tr');
+    const st = IN_ST[f.status] || IN_ST.same;
+    const movable = f.status !== 'same';
+    tr.innerHTML = `
+      <td>${movable ? `<input type="checkbox" class="inChk" data-rel="${esc(f.rel)}" ${f.status === 'new' ? 'checked' : ''}>` : ''}</td>
+      <td class="path" title="${esc(f.rel)}">${esc(f.rel)}</td>
+      <td><span class="badge ${st.cls}">${st.t}</span>${f.binary ? ' <span class="hint">باینری</span>' : ''}</td>
+      <td class="hint">${faSize(f.size)}</td>
+      <td class="hint">${faDate(f.mtime)}</td>
+      <td>${movable
+        ? `<a data-incmp="${esc(f.rel)}">مقایسه</a> <span class="hint">•</span> <a data-inmv="${esc(f.rel)}">انتقال</a>`
+        : '<span class="hint">—</span>'}</td>`;
+    tb.appendChild(tr);
+  });
+  if (j.truncated) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td colspan="6" class="hint">پوشه بسیار بزرگ است؛ فقط ۸۰۰ فایل اول نشان داده شد.</td>';
+    tb.appendChild(tr);
+  }
+}
+async function inboxCompare(rel) {
+  const j = await api('POST', '/api/inbox/diff', { rel });
+  const card = $('#inDiffCard');
+  card.classList.remove('hidden');
+  $('#inDiffTitle').textContent = 'مقایسه: ' + rel;
+  const pre = $('#inDiff');
+  if (j && j.binary) pre.innerHTML = esc(j.note || 'مقایسهٔ متنی ممکن نیست.');
+  else if (j && j.same) pre.innerHTML = '<span style="color:var(--ok)">دو نسخه یکسان‌اند ✓</span>';
+  else if (j && j.text) pre.innerHTML = renderDiff(j.text);
+  else if (j && j.error) pre.innerHTML = `<span class="hint">${esc(j.error)}</span>`;
+  else pre.innerHTML = '<span class="hint">تفاوتی دیده نشد.</span>';
+  card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+async function inboxTransferFiles(rels) {
+  if (!rels || !rels.length) { toast('فایلی انتخاب نشده است', 'bad'); return; }
+  const flist = (S.inbox && S.inbox.files) || [];
+  const nChanged = rels.filter((r) => flist.find((f) => f.rel === r && f.status === 'changed')).length;
+  if (nChanged && !confirm(`${faNum(nChanged)} فایل در پروژه از قبل موجود است و نسخهٔ نو جایگزین آن می‌شود. ادامه می‌دهید؟`)) return;
+  const j = await api('POST', '/api/inbox/transfer', { files: rels });
+  if (!j) return;
+  const box = $('#inResult');
+  const bad = (j.results || []).filter((r) => !r.ok);
+  if (!bad.length) {
+    box.innerHTML = `<div class="note ok">${faNum(j.copied)} فایل به پروژه منتقل شد ✓ — حالا در بخش «ثبت نسخه» آمادهٔ ثبت‌اند.</div>`;
+    toast('انتقال انجام شد ✓', 'ok');
+  } else {
+    box.innerHTML = `<div class="note bad">${faNum(j.copied)} فایل منتقل شد؛ ${faNum(bad.length)} فایل خطا داشت:
+      ${bad.map((b) => esc(b.rel + ' — ' + b.error)).join('، ')}</div>`;
+    toast('بعضی فایل‌ها منتقل نشدند', 'bad');
+  }
+  await loadSummary(false);
+  inboxScan();   // وضعیت‌ها تازه شود (انتقال‌شده‌ها «یکسان» می‌شوند)
 }
 
 /* ═══════════ ثبت نسخه ═══════════ */
@@ -680,7 +784,7 @@ function bind() {
   $('#hGoGithub').addEventListener('click', () => showView('github'));
 
   document.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-st],[data-un],[data-stageall2],[data-stageall3],[data-unall],[data-gomerge],[data-br],[data-go],[data-del]');
+    const t = e.target.closest('[data-st],[data-un],[data-stageall2],[data-stageall3],[data-unall],[data-gomerge],[data-goinbox],[data-br],[data-go],[data-del],[data-incmp],[data-inmv]');
     if (!t) return;
     if (t.dataset.st !== undefined && t.dataset.st) stageFiles([t.dataset.st]);
     else if (t.dataset.un !== undefined && t.dataset.un) unstageFiles([t.dataset.un]);
@@ -694,6 +798,9 @@ function bind() {
       unstageFiles((st.staged || []).map((x) => x.path));
     }
     else if (t.hasAttribute('data-gomerge')) showView('merge');
+    else if (t.hasAttribute('data-goinbox')) showView('inbox');
+    else if (t.dataset.incmp !== undefined && t.dataset.incmp) inboxCompare(t.dataset.incmp);
+    else if (t.dataset.inmv !== undefined && t.dataset.inmv) inboxTransferFiles([t.dataset.inmv]);
     else if (t.dataset.br) { $('#brName').value = t.dataset.br; $('#brName').focus(); }
     else if (t.dataset.go) api('POST', '/api/branch/switch', { name: t.dataset.go })
       .then(async (j) => { if (j && j.ok) { toast('شاخه عوض شد ✓', 'ok'); await loadSummary(false); LOADERS.branches(); } });
@@ -742,11 +849,43 @@ function bind() {
 
   $('#igSave').addEventListener('click', igSave);
   $('#igTemplate').addEventListener('click', () => { $('#igText').value = GITIGNORE_TEMPLATE; });
+
+  /* ── صندوق فایل‌های نو ── */
+  $('#inBrowse').addEventListener('click', async () => {
+    const body = { title: 'پوشهٔ فایل‌های ساخته‌شده با هوش مصنوعی را انتخاب کنید' };
+    const cur = $('#inPath').value.trim();
+    if (cur) body.initial = cur;
+    const j = await api('POST', '/api/pick-folder', body);
+    if (j && j.ok && j.path) {
+      $('#inPath').value = j.path;
+      await api('POST', '/api/inbox/set', { path: j.path });
+      inboxScan();
+    } else if (j && j.ok) {
+      /* کاربر در پنجرهٔ ویندوز انصراف داد */
+    } else {
+      toast((j && j.error) || 'پنجرهٔ انتخاب پوشه در دسترس نیست؛ مسیر را دستی وارد کنید.', 'err');
+      $('#inPath').focus();
+    }
+  });
+  $('#inScan').addEventListener('click', async () => {
+    const p = $('#inPath').value.trim();
+    if (!p) { toast('اول پوشهٔ فایل‌های نو را انتخاب کنید', 'bad'); return; }
+    await api('POST', '/api/inbox/set', { path: p });   /* به‌خاطرسپاری برای اجرای بعدی */
+    inboxScan();
+  });
+  $('#inPath').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#inScan').click(); });
+  $('#inSelAll').addEventListener('click', () =>
+    $$('#inBody input.inChk').forEach((c) => { c.checked = true; }));
+  $('#inSelNone').addEventListener('click', () =>
+    $$('#inBody input.inChk').forEach((c) => { c.checked = false; }));
+  $('#inTransfer').addEventListener('click', () =>
+    inboxTransferFiles($$('#inBody input.inChk:checked').map((c) => c.dataset.rel)));
+  $('#inGoCommit').addEventListener('click', () => showView('commit'));
 }
 
 function currentView() {
   const h = location.hash.replace('#', '');
-  return ['home','commit','history','compare','branches','merge','github','ignore','term'].includes(h) ? h : 'home';
+  return ['home','inbox','commit','history','compare','branches','merge','github','ignore','term'].includes(h) ? h : 'home';
 }
 
 async function boot() {
@@ -754,6 +893,7 @@ async function boot() {
   S.env = env;
   if (!env.git) $('#gitMissing').classList.remove('hidden');
   if (env.defaultPath) $('#pickPath').value = env.defaultPath;
+  if (env.inboxPath) $('#inPath').value = env.inboxPath;
   bind();
   await loadSummary(false);
   showView(currentView());
