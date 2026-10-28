@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>گیت‌یار بله — مدیریت نسخه‌های پروژه</title>
+<link rel="stylesheet" href="/app.css">
+<script>
+/* پیش از رندر: انتخاب تم از localStorage تا صفحه فلش نزند */
+try{var t=localStorage.getItem('gy-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}
+</script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">گ</span>
+    <div class="brand-txt">
+      <b>گیت‌یار بله</b>
+      <small>مدیریت نسخه‌ها و پشتیبان‌گیری پروژه</small>
+    </div>
+  </div>
+  <div class="top-status" id="topStatus">
+    <span class="pill" id="repoPill" title="مسیر مخزن فعال">مخزنی باز نشده</span>
+    <span class="pill branch hidden" id="branchPill"></span>
+    <span class="pill warn hidden" id="mergePill" title="ادغام نیمه‌کاره باز است">ادغام نیمه‌کاره!</span>
+  </div>
+  <div class="top-actions">
+    <button class="icon-btn" id="refreshBtn" title="بازخوانی وضعیت">⟳</button>
+    <button class="icon-btn" id="themeBtn" title="تغییر تم روشن/تاریک">◐</button>
+  </div>
+</header>
+
+<div class="shell">
+  <nav class="sidenav" id="nav">
+    <button data-view="home"    class="active"><i>🏠</i><span>خانه</span></button>
+    <button data-view="commit"  ><i>📝</i><span>ثبت نسخه</span></button>
+    <button data-view="history" ><i>🕘</i><span>تاریخچه</span></button>
+    <button data-view="compare" ><i>⚖️</i><span>مقایسه</span></button>
+    <button data-view="branches"><i>🌿</i><span>شاخه‌ها</span></button>
+    <button data-view="merge"   ><i>🔗</i><span>ادغام</span></button>
+    <button data-view="github"  ><i>☁️</i><span>گیت‌هاب</span></button>
+    <button data-view="ignore"  ><i>🚫</i><span>فایل‌های چشم‌پوشی</span></button>
+    <button data-view="term"    ><i>💻</i><span>ترمینال</span></button>
+  </nav>
+
+  <main class="content">
+
+    <!-- ═══════════ خانه ═══════════ -->
+    <section id="view-home">
+      <div id="gitMissing" class="card danger hidden">
+        <h3>⚠️ برنامهٔ گیت روی این کامپیوتر نصب نیست</h3>
+        <p>یک بار فایل نصب را از آدرس زیر بگیرید، نصب کنید (فقط Next بزنید)، بعد این برنامه را ببندید و دوباره اجرا کنید:</p>
+        <p><a href="https://git-scm.com/download/win" target="_blank" rel="noopener">دانلود گیت برای ویندوز (git-scm.com)</a></p>
+      </div>
+
+      <!-- انتخاب مخزن -->
+      <div class="card" id="pickCard">
+        <h3>پوشهٔ پروژه</h3>
+        <p class="hint">مسیر پوشهٔ پروژهٔ ربات را وارد کنید (پوشه‌ای که main.py در آن است). اگر این برنامه را داخل پوشهٔ پروژه کپی کرده باشید، مسیر از قبل پر است.</p>
+        <div class="row">
+          <input id="pickPath" type="text" dir="ltr" placeholder="مثال:  C:\SupportBot" spellcheck="false">
+          <button class="primary" id="pickOpen">باز کردن</button>
+          <button class="ghost hidden" id="pickInit">ساخت مخزن گیت</button>
+        </div>
+        <div id="pickNote" class="note hidden"></div>
+      </div>
+
+      <!-- تنظیم هویت -->
+      <div class="card hidden" id="idCard">
+        <h3>هویت گیت (یک بار برای همیشه)</h3>
+        <p class="hint">این نام و ایمیل روی نسخه‌های ثبت‌شده می‌نشیند. فقط برای همین پروژه ذخیره می‌شود.</p>
+        <div class="row">
+          <input id="idName" type="text" placeholder="نام و نام‌خانوادگی">
+          <input id="idEmail" type="email" dir="ltr" placeholder="you@example.com">
+          <button class="primary" id="idSave">ذخیره</button>
+        </div>
+      </div>
+
+      <!-- خلاصهٔ مخزن -->
+      <div id="homeBody" class="hidden">
+        <div class="grid3">
+          <div class="card stat"><div class="stat-k">شاخهٔ فعلی</div><div class="stat-v" id="hBranch">—</div>
+            <div class="stat-s" id="hSync"></div></div>
+          <div class="card stat"><div class="stat-k">آخرین نسخهٔ ثبت‌شده</div><div class="stat-v" id="hLast">—</div>
+            <div class="stat-s" id="hLastDate"></div></div>
+          <div class="card stat"><div class="stat-k">تغییرات ثبت‌نشده</div><div class="stat-v" id="hDirty">—</div>
+            <div class="stat-s" id="hDirtyDetail"></div></div>
+        </div>
+
+        <div class="card backup-hero">
+          <div>
+            <h3>پشتیبان‌گیری فوری</h3>
+            <p class="hint">یک کلیک: همهٔ تغییرات ثبت می‌شود و (اگر وصل باشید) به گیت‌هاب هم ارسال می‌شود.</p>
+          </div>
+          <button class="primary big" id="hBackup">⬆ پشتیبان بگیر</button>
+        </div>
+        <div id="hBackupResult"></div>
+
+        <div class="row gap">
+          <button class="ghost" id="hGoCommit">ثبت دستی نسخه ←</button>
+          <button class="ghost" id="hGoGithub">اتصال به گیت‌هاب ←</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════ ثبت نسخه ═══════════ -->
+    <section id="view-commit" class="hidden">
+      <div class="cols2">
+        <div class="card">
+          <h3>آمادهٔ ثبت <button class="mini ghost" data-stageall>ثبت همه ↓</button></h3>
+          <ul class="filelist" id="cStaged"><li class="empty">چیزی آمادهٔ ثبت نیست</li></ul>
+        </div>
+        <div class="card">
+          <h3>تغییر یافته <button class="mini ghost" data-stageall2>ثبت همه ↓</button></h3>
+          <ul class="filelist" id="cUnstaged"><li class="empty">تغییری نیست</li></ul>
+        </div>
+      </div>
+      <div class="cols2">
+        <div class="card">
+          <h3>فایل‌های جدید <button class="mini ghost" data-stageall3>ثبت همه ↓</button></h3>
+          <ul class="filelist" id="cUntracked"><li class="empty">فایل جدیدی نیست</li></ul>
+        </div>
+        <div class="card">
+          <h3>ثبت نسخهٔ جدید</h3>
+          <textarea id="cMsg" rows="3" placeholder="توضیح کوتاه: چه چیزی عوض شد؟"></textarea>
+          <div class="row end">
+            <button class="primary" id="cCommit">ثبت نسخه ✓</button>
+          </div>
+          <div id="cResult"></div>
+        </div>
+      </div>
+      <div class="card hidden" id="cConflictsCard">
+        <h3>⚠️ فایل‌های تعارض‌دار</h3>
+        <p class="hint">این فایل‌ها باید از بخش «ادغام» حل شوند.</p>
+        <ul class="filelist" id="cConflicts"></ul>
+      </div>
+    </section>
+
+    <!-- ═══════════ تاریخچه ═══════════ -->
+    <section id="view-history" class="hidden">
+      <div class="cols2">
+        <div class="card grow">
+          <h3>نسخه‌های ثبت‌شده (جدید به قدیم)</h3>
+          <ul class="loglist" id="hyList"></ul>
+        </div>
+        <div class="card grow">
+          <h3>جزئیات نسخه</h3>
+          <div id="hyDetail" class="empty-box">یک نسخه را از فهرست انتخاب کنید…</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════ مقایسه ═══════════ -->
+    <section id="view-compare" class="hidden">
+      <div class="card">
+        <h3>مقایسهٔ دو نسخه</h3>
+        <p class="hint">مثلاً «شاخهٔ glm-ui» را با «main» مقایسه کنید تا ببینید کار هر مدل چه فرقی دارد؛ یا نسخهٔ قدیمی را با «نسخهٔ فعلی کاری».</p>
+        <div class="row">
+          <label class="lbl">از:</label><select id="cpFrom"></select>
+          <label class="lbl">تا:</label><select id="cpTo"></select>
+          <button class="primary" id="cpRun">مقایسه کن</button>
+        </div>
+      </div>
+      <div class="card hidden" id="cpSummaryCard">
+        <h3>خلاصهٔ تفاوت‌ها</h3>
+        <table class="tbl" id="cpSummary"><thead><tr><th>فایل</th><th>افزوده</th><th>حذف‌شده</th><th></th></tr></thead><tbody></tbody></table>
+      </div>
+      <div class="card hidden" id="cpDiffCard">
+        <h3 id="cpDiffTitle">تفاضل فایل</h3>
+        <pre class="diffbox" id="cpDiff" dir="ltr"></pre>
+      </div>
+    </section>
+
+    <!-- ═══════════ شاخه‌ها ═══════════ -->
+    <section id="view-branches" class="hidden">
+      <div class="card">
+        <h3>شاخهٔ جدید</h3>
+        <p class="hint">برای هر هوش مصنوعی یک شاخهٔ جدا بسازید تا کارها قاطی نشوند؛ بعد از بررسی، در بخش «ادغام» یکی می‌کنید.</p>
+        <div class="row">
+          <input id="brName" dir="ltr" placeholder="مثال: glm-ui">
+          <button class="ghost mini" data-br="glm-ui">glm-ui</button>
+          <button class="ghost mini" data-br="claude-ui">claude-ui</button>
+          <button class="primary" id="brCreate">ساخت شاخه</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3>فهرست شاخه‌ها</h3>
+        <ul class="brlist" id="brList"></ul>
+      </div>
+    </section>
+
+    <!-- ═══════════ ادغام ═══════════ -->
+    <section id="view-merge" class="hidden">
+      <div class="card">
+        <h3>ادغام شاخه‌ها</h3>
+        <p class="hint">این کار شاخهٔ انتخاب‌شده را <b>داخل شاخهٔ فعلی</b> می‌ریزد. مثلاً اگر روی main هستید و «glm-ui» را انتخاب کنید، کارهای glm-ui به main اضافه می‌شود.</p>
+        <div class="row">
+          <span class="lbl">شاخهٔ فعلی: <b id="mgCurrent" class="mono"></b></span>
+          <select id="mgBranch"></select>
+          <button class="primary" id="mgRun">ادغام کن</button>
+        </div>
+        <div id="mgResult"></div>
+      </div>
+
+      <div class="card danger hidden" id="mgPanel">
+        <h3>⚠️ حل تعارض‌ها</h3>
+        <p class="hint">این فایل‌ها در هر دو شاخه عوض شده‌اند و گیت نمی‌داند کدام را بخواهد. برای هر فایل: بخش‌های بین <code dir="ltr">&lt;&lt;&lt;&lt;&lt;&lt;&lt;</code> و <code dir="ltr">&gt;&gt;&gt;&gt;&gt;&gt;&gt;</code> را ویرایش کنید تا نسخهٔ نهایی دلخواه‌تان شود، بعد «ذخیره و علامت‌گذاری حل‌شده» را بزنید.</p>
+        <div class="cols2">
+          <div>
+            <ul class="filelist sel" id="mgFiles"></ul>
+            <div class="row end">
+              <button class="danger-btn" id="mgAbort">لغو کل ادغام</button>
+            </div>
+          </div>
+          <div>
+            <div class="row between"><b id="mgFileTitle" class="mono"></b>
+              <span class="hint" id="mgMarkerInfo"></span></div>
+            <pre class="diffbox small" id="mgView" dir="ltr"></pre>
+            <textarea id="mgEdit" rows="10" dir="ltr" class="mono" spellcheck="false"></textarea>
+            <div class="row end">
+              <button class="primary" id="mgResolve">ذخیره و علامت‌گذاری «حل شد» ✓</button>
+            </div>
+          </div>
+        </div>
+        <div class="row end">
+          <button class="primary big hidden" id="mgFinish">همه حل شد — پایان ادغام ✓</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════ گیت‌هاب ═══════════ -->
+    <section id="view-github" class="hidden">
+      <div id="ghGuide">
+        <div class="card">
+          <h3>☁️ اتصال به گیت‌هاب (نسخهٔ پشتیبان ابری)</h3>
+          <ol class="steps">
+            <li>در سایت گیت‌هاب یک مخزن <b>Private</b> بسازید — دکمهٔ پایین همان صفحه را باز می‌کند:
+              <div class="row"><a class="ghost" href="https://github.com/new" target="_blank" rel="noopener">ساخت مخزن در گیت‌هاب ↗</a></div>
+              فقط یک نام بگذارید (مثلاً <code dir="ltr">SupportBot</code>) و Create بزنید. لازم نیست چیز دیگری تیک بزنید.</li>
+            <li>آدرس مخزن را اینجا بچسبانید (بعد از ساخت، خود گیت‌هاب آن را نشان می‌دهد):
+              <div class="row">
+                <input id="ghUrl" dir="ltr" placeholder="https://github.com/USERNAME/SupportBot.git">
+                <button class="primary" id="ghConnect">اتصال</button>
+              </div></li>
+            <li>دکمهٔ «ارسال به گیت‌هاب» را بزنید. پنجرهٔ ورود گیت‌هاب باز می‌شود؛ وارد حساب شوید و اجازه بدهید — فقط بار اول است.
+              اگر پنجره‌ای باز نشد، از پایین همان بخش یک <b>توکن دسترسی</b> بسازید و در کادر بگذارید:
+              <div class="row"><a class="ghost" href="https://github.com/settings/tokens/new?scopes=repo&description=BaleGitYar" target="_blank" rel="noopener">ساخت توکن دسترسی ↗</a>
+              <input id="ghToken" dir="ltr" type="password" placeholder="توکن (اختیاری — فقط اگر ورود پنجره‌ای کار نکرد)">
+              </div></li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="card hidden" id="ghConnected">
+        <h3>متصل به گیت‌هاب ✓</h3>
+        <p class="mono" id="ghUrlShow" dir="ltr"></p>
+        <div class="row">
+          <button class="primary" id="ghPush">⬆ ارسال به گیت‌هاب (Push)</button>
+          <button class="ghost" id="ghPull">⬇ دریافت از گیت‌هاب (Pull)</button>
+          <button class="danger-btn" id="ghRemove">قطع اتصال</button>
+        </div>
+        <details class="tok"><summary>توکن دسترسی (فقط اگر ارسال خطای ورود داد)</summary>
+          <div class="row"><input id="ghToken2" dir="ltr" type="password" placeholder="توکن گیت‌هاب">
+          <span class="hint">فقط در حافظهٔ همین اجرا می‌ماند و هیچ‌جا ذخیره نمی‌شود.</span></div>
+        </details>
+      </div>
+      <div id="ghResult"></div>
+
+      <div class="card note-card">
+        <h3>چند نکتهٔ مهم</h3>
+        <ul class="hints">
+          <li>مخزن را حتماً <b>Private</b> بسازید؛ رایگان است و کسی جز شما نمی‌بیند.</li>
+          <li>فایل‌های حساس (توکن ربات، دیتابیس) طبق تنظیمات بخش «فایل‌های چشم‌پوشی» هرگز به گیت‌هاب نمی‌روند.</li>
+          <li>پس از اتصال، هر روز فقط کافی است در «خانه» دکمهٔ <b>پشتیبان‌گیری فوری</b> را بزنید.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ═══════════ چشم‌پوشی ═══════════ -->
+    <section id="view-ignore" class="hidden">
+      <div class="card">
+        <h3>فایل‌های چشم‌پوشی‌شده (.gitignore)</h3>
+        <p class="hint">هر چه اینجا نوشته شود (مثل توکن‌ها و دیتابیس) وارد نسخه‌های گیت و گیت‌هاب نمی‌شود.</p>
+        <div class="row">
+          <button class="primary" id="igSave">ذخیره</button>
+          <button class="ghost" id="igTemplate">الگوی پیشنهادی ربات بله</button>
+          <span class="hint" id="igState"></span>
+        </div>
+        <textarea id="igText" rows="16" dir="ltr" class="mono" spellcheck="false"></textarea>
+      </div>
+    </section>
+
+    <!-- ═══════════ ترمینال ═══════════ -->
+    <section id="view-term" class="hidden">
+      <div class="card">
+        <h3>ترمینال داخلی — آخرین دستورهای گیت</h3>
+        <p class="hint">برای کنجکاوی و گزارش اشکال؛ همه چیز خودکار انجام می‌شود و لازم نیست اینجا کاری بکنید.</p>
+        <div id="tmList" class="term"></div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<div id="toast" class="toast"></div>
+<script src="/app.js"></script>
+</body>
+</html>

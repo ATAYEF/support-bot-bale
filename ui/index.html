@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="admin-token" content="{{TOKEN}}">
+<title>پنل مدیریت ربات پشتیبانی بله</title>
+<!-- انتخاب پوسته قبل از اولین رندر (رفع فلش تم)؛ فایل خارجی چون CSP اجازهٔ اسکریپت درون‌خطی نمی‌دهد -->
+<script src="/static/theme-boot.js"></script>
+<link rel="stylesheet" href="/static/admin.css">
+<link rel="icon" href="/static/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="64x64" href="/static/favicon.png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+</head>
+<body>
+<a class="skip" href="#main">رفتن به محتوا</a>
+<div class="shell"><div id="navBackdrop" class="nav-backdrop" hidden></div>
+  <aside class="sidebar">
+    <div class="brand">
+      <img class="logo" src="/static/favicon.png" alt="" width="42" height="42">
+      <div><strong>مدیریت ربات</strong><span>دستیار پشتیبانی بله</span></div>
+    </div>
+    <nav id="nav" aria-label="بخش‌های پنل">
+      <button type="button" data-section="overview" class="nav-main">
+        <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 13h6V4H4v9Zm0 7h6v-5H4v5Zm10 0h6v-9h-6v9Zm0-16v5h6V4h-6Z"/></svg></span><span>داشبورد</span>
+      </button>
+
+      <button type="button" class="nav-group-toggle" data-nav-group="support" aria-expanded="false" aria-controls="nav-group-support">
+        <span class="nav-group-label"><span class="nav-group-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4V5Zm4 4h8M8 12h5"/></svg></span><span>گفتگو و پیام‌ها</span></span>
+        <span class="nav-chevron" aria-hidden="true">⌄</span>
+      </button>
+      <div id="nav-group-support" class="nav-group" data-nav-group-panel="support" hidden>
+        <button type="button" data-section="referrals"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4V5Zm4 4h8M8 12h5"/></svg></span><span>ارجاع‌های باز</span><span id="referralBadge" class="count hot" hidden></span></button>
+        <button type="button" data-section="logs"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h14"/></svg></span><span>گفتگوها</span></button>
+        <button type="button" data-section="announcements"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l8 4V6l-8 4H4Zm12 0v4a3 3 0 0 0 3 3M6 14l1.5 5h3L9 14"/></svg></span><span>اطلاعیه‌ها</span></button>
+        <button type="button" data-section="send"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12 20 4l-4 16-4-7-8-1Z"/></svg></span><span>ارسال پیام</span></button>
+      </div>
+
+      <button type="button" class="nav-group-toggle" data-nav-group="knowledge" aria-expanded="false" aria-controls="nav-group-knowledge">
+        <span class="nav-group-label"><span class="nav-group-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9.5 9a3 3 0 1 1 4.9 2.3c-1.2.9-2.4 1.5-2.4 3M12 18h.01M5 21l1.5-3A8 8 0 1 1 19 15.5L21 21l-4.2-1.7A8 8 0 0 1 5 21Z"/></svg></span><span>دانش ربات</span></span>
+        <span class="nav-chevron" aria-hidden="true">⌄</span>
+      </button>
+      <div id="nav-group-knowledge" class="nav-group" data-nav-group-panel="knowledge" hidden>
+        <button type="button" data-section="unanswered"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm9 16-4.3-4.3"/></svg></span><span>خلأهای دانش</span></button>
+        <button type="button" data-section="faqs"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9.5 9a3 3 0 1 1 4.9 2.3c-1.2.9-2.4 1.5-2.4 3M12 18h.01M5 21l1.5-3A8 8 0 1 1 19 15.5L21 21l-4.2-1.7A8 8 0 0 1 5 21Z"/></svg></span><span>پرسش‌های متداول</span></button>
+        <button type="button" data-section="knowledge"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21V5.5Zm0 0A2.5 2.5 0 0 0 6.5 8H20"/></svg></span><span>پایگاه دانش</span></button>
+        <button type="button" data-section="replies"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></span><span>پاسخ‌های پیش‌فرض</span></button>
+        <button type="button" data-section="memory"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16v12H4zM8 10h8M8 14h5"/></svg></span><span>حافظهٔ پاسخ‌ها</span></button>
+      </div>
+
+      <button type="button" class="nav-group-toggle" data-nav-group="quality" aria-expanded="false" aria-controls="nav-group-quality">
+        <span class="nav-group-label"><span class="nav-group-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m14 3-1 6h5l-8 12 1-8H6l8-10Z"/></svg></span><span>آزمون و پایش</span></span>
+        <span class="nav-chevron" aria-hidden="true">⌄</span>
+      </button>
+      <div id="nav-group-quality" class="nav-group" data-nav-group-panel="quality" hidden>
+        <button type="button" data-section="tester"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m14 3-1 6h5l-8 12 1-8H6l8-10Z"/></svg></span><span>آزمایش پیام</span></button>
+        <button type="button" data-section="eval"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5 9.5 17 19 7M4 4h16v16H4z"/></svg></span><span>آزمون ربات</span><span id="evalBadge" class="count hot" hidden></span></button>
+        <button type="button" data-section="cost"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v18M16 7.5c0-1.4-1.8-2.5-4-2.5s-4 1.1-4 2.5 1.8 2.5 4 2.5 4 1.1 4 2.5-1.8 2.5-4 2.5-4-1.1-4-2.5"/></svg></span><span>هزینه و مصرف</span></button>
+      </div>
+
+      <button type="button" class="nav-group-toggle" data-nav-group="behavior" aria-expanded="false" aria-controls="nav-group-behavior">
+        <span class="nav-group-label"><span class="nav-group-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m7 7 10 10"/></svg></span><span>رفتار و تنظیمات</span></span>
+        <span class="nav-chevron" aria-hidden="true">⌄</span>
+      </button>
+      <div id="nav-group-behavior" class="nav-group" data-nav-group-panel="behavior" hidden>
+        <button type="button" data-section="irrelevant"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m7 7 10 10"/></svg></span><span>سوالات نامرتبط</span></button>
+        <button type="button" data-section="limits"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 17a8 8 0 1 1 16 0M12 13l4-4M6 19h12"/></svg></span><span>سقف پیام‌ها</span></button>
+        <button type="button" data-section="tuning"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></svg></span><span>بازیابی و مدل</span></button>
+        <button type="button" data-section="expert"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4V5Zm4 4h8M8 12h5"/></svg></span><span>پشتیبان ربات</span></button>
+        <button type="button" data-section="access"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5V11Z"/></svg></span><span>دسترسی ادمین</span></button>
+        <button type="button" data-section="backup"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 20h14"/></svg></span><span>پشتیبان‌گیری</span></button>
+      </div>
+
+    </nav>
+    <div class="side-foot">
+      <button type="button" id="themeBtn" class="ghost small" aria-label="تغییر پوسته">☾ / ☀</button>
+      <span id="appVersion" class="app-version" title="نسخه و تاریخ آخرین به‌روزرسانی ربات"></span>
+      {{ACCESS_NOTE}}
+    </div>
+  </aside>
+
+  <main id="main" tabindex="-1">
+    <header class="top">
+      <div class="top-title">
+        <button type="button" id="mobileMenu" class="mobile-menu ghost" aria-label="باز کردن منو">☰</button>
+        <div><h1 id="pageTitle" tabindex="-1">نمای کلی</h1><p id="pageHint" class="hint"></p></div>
+      </div>
+      <div class="top-status-actions">
+        <div id="health" class="pill" role="status" aria-live="polite">در حال بررسی…</div>
+        <label class="auto-refresh" title="داشبورد و صندوق ارجاع‌ها هر ۳۰ ثانیه خودکار تازه می‌شوند؛ وقتی در حال تایپ هستید یا یک ارجاع باز است، تازه‌سازی انجام نمی‌شود."><input type="checkbox" id="autoRefresh"> تازه‌سازی خودکار</label>
+        <button type="button" id="restartBot" class="restart-btn" title="ری‌استارت ربات" aria-label="ری‌استارت ربات">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.8-4L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14.8 4L20 15"/><path d="M20 20v-5h-5"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- داشبورد -->
+    <section id="sec-overview" hidden>
+      <div class="dashboard-toolbar">
+        <div><strong>مرکز کنترل ربات</strong><span class="hint">نمای سریع وضعیت، عملکرد و موارد نیازمند اقدام</span></div>
+        <label class="range-select" for="statDays">بازه آمار <select id="statDays"><option value="1">۲۴ ساعت</option><option value="7" selected>۷ روز</option><option value="30">۳۰ روز</option><option value="365">یک سال</option></select></label>
+      </div>
+
+      <div id="statCards" class="cards dashboard-kpis"></div>
+
+      <div id="attentionBox" class="attention-box" hidden></div>
+
+      <div class="quick-actions card">
+        <div class="section-head"><div><h2>اقدامات سریع</h2><p class="hint">کارهای پرتکرار اپراتور را مستقیماً اجرا کنید.</p></div></div>
+        <div class="quick-grid">
+          <button type="button" class="quick-action" data-go="referrals"><span>●</span><b>ارجاع‌های باز</b><small>پاسخ به کاربران منتظر</small></button>
+          <button type="button" class="quick-action" data-go="tester"><span>⌁</span><b>آزمایش پیام</b><small>بررسی مسیر پاسخ</small></button>
+          <button type="button" class="quick-action" data-go="faqs"><span>?</span><b>افزودن FAQ</b><small>ثبت پاسخ قطعی</small></button>
+          <button type="button" class="quick-action" data-go="knowledge"><span>▤</span><b>پایگاه دانش</b><small>ویرایش مستندات</small></button>
+        </div>
+      </div>
+
+      <div class="grid2 dashboard-grid">
+        <div class="card"><div class="section-head"><div><h2>مسیر پاسخ پیام‌ها</h2><p class="hint">توزیع مسیرهای پاسخ در بازه انتخابی</p></div></div><div id="groupBars" class="bars"></div></div>
+        <div class="card"><div class="section-head"><div><h2>سلامت سیستم</h2><p class="hint">وضعیت اجزای اصلی ربات</p></div></div><div id="systemStatus" class="system-status"></div><dl id="healthList" class="kv technical-status"></dl></div>
+      </div>
+
+      <div class="card technical-card">
+        <div class="section-head"><div><h2>جزئیات فنی</h2><p class="hint">شاخص‌های فنی برای بررسی عملکرد و هزینه مدل</p></div></div>
+        <div id="technicalStats" class="technical-grid"></div>
+      </div>
+          <div class="card" id="versionCard" hidden>
+        <h3>شماره نسخه و تاریخ به‌روزرسانی</h3>
+        <p class="hint">خالی گذاشتن هر فیلد یعنی همان مقدار پیش‌فرض کد.</p>
+        <p class="hint" id="verNow"></p>
+        <label for="verNumber">شماره نسخه (مثل 8.5.2)</label>
+        <input id="verNumber" type="text" dir="ltr" maxlength="20" autocomplete="off">
+        <label for="verDate">تاریخ به‌روزرسانی (شمسی، مثل 1405/07/26)</label>
+        <input id="verDate" type="text" dir="ltr" maxlength="10" autocomplete="off">
+        <div class="actions"><button type="button" id="verSave" class="primary">ذخیره</button><button type="button" id="verReset" class="ghost">بازگشت به پیش‌فرض کد</button></div>
+      </div>
+    </section>
+
+    <!-- ارجاع‌ها -->
+    <section id="sec-referrals" hidden>
+      <div class="card">
+        <div id="ticketTabs" class="tabs" role="tablist" aria-label="وضعیت ارجاع‌ها"></div>
+        <p id="ticketHint" class="hint"></p>
+        <div id="ticketTools" class="toolbar tools">
+          <form id="ticketSearchForm" class="inline-form" role="search">
+            <label for="ticketQ" class="sr">جست‌وجو در ارجاع‌ها</label>
+            <input id="ticketQ" type="search" placeholder="جست‌وجو در پرسش، پاسخ، نام یا Chat ID">
+            <button type="submit" class="primary">جست‌وجو</button>
+          </form>
+          <button type="button" id="ticketExport" class="ghost" hidden>خروجی CSV</button>
+        </div>
+        <div id="ticketList" class="stack"></div>
+        <div id="ticketPager" class="pager"><button type="button" id="ticketPrev" class="ghost small">قبلی</button><span id="ticketPage"></span><button type="button" id="ticketNext" class="ghost small">بعدی</button></div>
+        <div id="suggestionBox" hidden><div id="suggestionList" class="stack"></div></div>
+      </div>
+    </section>
+
+    <!-- پرسش‌های بی‌پاسخ -->
+    <section id="sec-unanswered" hidden>
+      <div class="card">
+        <div class="h-row"><h2>خلأهای دانش ربات</h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="پرسش‌هایی که ربات پاسخ قطعی نداشت. پرسش‌های مشابه یکی شمرده می‌شوند و پرتکرارترین‌ها بالاترند. با افزودن پاسخ به FAQ یا پایگاه دانش، دفعهٔ بعد بدون کارشناس پاسخ داده می‌شود.">؟</span></div>
+        <p class="hint">این بخش برای <b>تکمیل دانش ربات</b> است، نه پاسخ به کاربرِ منتظر؛ ارجاع‌های باز را در «ارجاع‌های باز» پاسخ دهید. به‌طور پیش‌فرض فقط مواردی نشان داده می‌شود که ربات یا جزئیات بیشتر خواست یا با اطمینان پایین جواب داد.</p>
+        <label class="range-select" for="unDays">بازه <select id="unDays"><option value="7">۷ روز</option><option value="30" selected>۳۰ روز</option><option value="90">۹۰ روز</option><option value="180">۱۸۰ روز</option></select></label>
+        <label class="check" for="unRef"><input type="checkbox" id="unRef"> ارجاع‌های کارشناس هم نشان داده شود</label>
+        <p id="unSummary" class="hint" aria-live="polite"></p>
+        <div id="unList" class="stack"></div>
+      </div>
+    </section>
+
+    <!-- هزینه و مصرف -->
+    <section id="sec-cost" hidden>
+      <div class="dashboard-toolbar">
+        <div><strong>هزینه و مصرف مدل</strong><span class="hint">مصرف توکن، هزینه تخمینی و صرفه‌جویی مسیرهای بدون مدل</span></div>
+        <label class="range-select" for="costDays">بازه <select id="costDays"><option value="1">۲۴ ساعت</option><option value="7" selected>۷ روز</option><option value="30">۳۰ روز</option><option value="365">یک سال</option></select></label>
+      </div>
+      <div id="costCards" class="cards"></div>
+      <p id="costNote" class="hint"></p>
+      <div class="grid2 dashboard-grid">
+        <div class="card"><div class="section-head"><div><h2>مصرف روزانه</h2><p class="hint">مجموع توکن ورودی و خروجی هر روز</p></div></div><div id="costDayBars" class="bars"></div></div>
+        <div class="card"><div class="section-head"><div><h2>به تفکیک مسیر</h2></div></div><div class="table-wrap"><table id="costRouteTable" class="plain"><caption class="sr">مصرف و هزینه به تفکیک مسیر پاسخ</caption><thead><tr><th scope="col">مسیر</th><th scope="col">پیام</th><th scope="col">فراخوانی مدل</th><th scope="col">هزینه</th></tr></thead><tbody></tbody></table></div></div>
+      </div>
+      <div class="card">
+        <div class="section-head"><div><h2>سطح اطمینان بازیابی</h2><p class="hint">هر چه سهم «پایین» و «کل مستندات» کمتر باشد، مستندات یا بازیابی بهتر کار می‌کند.</p></div></div>
+        <div class="table-wrap"><table id="costLevelTable" class="plain"><caption class="sr">سطح اطمینان بازیابی و میانگین توکن هر سطح</caption><thead><tr><th scope="col">سطح</th><th scope="col">فراخوانی</th><th scope="col">میانگین توکن ورودی</th><th scope="col">هزینه</th></tr></thead><tbody></tbody></table></div>
+      </div>
+      <div class="card technical-card">
+        <div class="section-head"><div><h2>تخمین صرفه‌جویی</h2><p class="hint">عددها تخمینی‌اند و بر پایهٔ میانگین مصرف همین بازه محاسبه می‌شوند.</p></div></div>
+        <div id="costSavings" class="technical-grid"></div>
+      </div>
+    </section>
+
+    <!-- آزمایش پیام -->
+    <section id="sec-tester" hidden>
+      <div class="card">
+        <div class="h-row"><h2>آزمایش مسیر یک پیام</h2><span class="tip" tabindex="0" role="note" aria-label="راهنمای فرم" data-tip="بدون ارسال پیام واقعی به مدل و بدون مصرف سهمیه، مسیر پاسخ را بررسی می‌کند و نشان می‌دهد کدام بخش مستندات به مدل ارسال خواهد شد.">؟</span></div>
+        <label for="testText">متن پیام</label>
+        <textarea id="testText" rows="4" placeholder="مثلاً: کد رهگیری خروجی RegisterDocumentRequest چیکار کنم؟"></textarea>
+        <label class="check"><input type="checkbox" id="testActive"> گفتگوی فعال فرض شود (پیام‌های بدون کلمهٔ حوزه مثل «ممنون» فیلتر نشوند)</label>
+        <div class="actions"><button type="button" id="testBtn" class="primary">بررسی</button></div>
+      </div>
+      <div id="testResult"></div>
+    </section>
+
+    <!-- سقف پیام‌ها -->
+    <section id="sec-limits" hidden>
+      <div class="card">
+        <div class="h-row"><h2>سقف پیام هر کاربر</h2><span class="tip" tabindex="0" role="note" aria-label="راهنمای فرم" data-tip="پیام‌هایی که از حافظه پاسخ داده شوند یا با خطای سرویس روبه‌رو شوند از سهمیه کم نمی‌شوند. تنظیمات پس از ذخیره بلافاصله اعمال می‌شوند.">؟</span></div>
+        <div id="limitRows" class="stack"></div>
+        <div class="actions"><button type="button" id="addLimit" class="ghost">+ افزودن بازه</button></div>
+        <ul id="limitPreview" class="preview" aria-label="پیش‌نمایش"></ul>
+        <label for="maxLen">حداکثر طول پیام کاربر (کاراکتر؛ ۰ یعنی بدون سقف)</label>
+        <input id="maxLen" type="number" min="0" max="20000" step="1" inputmode="numeric">
+        <div class="actions"><button type="button" id="saveLimits" class="primary">ذخیره</button></div>
+      </div>
+    </section>
+
+    <!-- بازیابی و مدل -->
+    <section id="sec-tuning" hidden>
+      <div class="card">
+        <div class="h-row"><h2>تنظیمات بازیابی و مدل</h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="پس از ذخیره بلافاصله اعمال می‌شوند (بدون ری‌استارت) و حافظهٔ پاسخ‌ها پاک می‌شود. زیر هر فیلد پیش‌فرضِ فایل .env نوشته شده است. با «آزمایش پیام» اثر تغییرها را ببینید.">؟</span></div>
+        <div id="tuneForm"></div>
+        <div class="actions"><button type="button" id="tuneSave" class="primary">ذخیره و اعمال</button><button type="button" id="tuneReset" class="ghost">بازگشت به پیش‌فرض‌ها</button></div>
+      </div>
+    </section>
+
+    <!-- پشتیبان ربات -->
+    <section id="sec-expert" hidden>
+      <div class="card">
+        <div class="h-row"><h2>پشتیبان ربات</h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="ارجاع‌ها و پیام‌های نیازمند پشتیبان به همهٔ افراد این فهرست فرستاده می‌شوند. هر پشتیبان با دستورهای #REPLY_ و #FILE_ پاسخ می‌دهد. هر تغییر بلافاصله اعمال می‌شود. ربات باید عضو چت هر پشتیبان باشد.">؟</span></div>
+        <p class="hint">تعداد پشتیبان‌ها: <strong id="supportCount" dir="ltr">—</strong></p>
+        <div id="supportList"></div>
+        <h3>افزودن پشتیبان</h3>
+        <label for="supportChatId">شناسهٔ چت (عدد؛ برای گروه با علامت منفی)</label>
+        <input id="supportChatId" type="text" inputmode="numeric" dir="ltr" autocomplete="off" maxlength="21">
+        <label for="supportName">نام نمایشی</label>
+        <input id="supportName" type="text" maxlength="40">
+        <div class="actions"><button type="button" id="supportAdd" class="primary">افزودن</button><button type="button" id="supportTest" class="ghost">ارسال پیام آزمایشی به همه</button></div>
+      </div>
+          <div class="card">
+        <h3>کاربران در حالت پشتیبان</h3>
+        <p class="hint">پیام این کاربران فقط به پشتیبان‌ها می‌رود و هیچ پاسخ خودکاری داده نمی‌شود. متن پیش‌فرض برای کاربر در تب «پاسخ‌نامه» (کلید support.mode_forward) قابل ویرایش است.</p>
+        <label class="check"><input type="checkbox" id="supportAuto"> پس از ارجاع، کاربر خودکار به حالت پشتیبان برود (تا پاسخ کارشناس)</label>
+        <div id="supportUsersList"></div>
+        <h3>افزودن کاربر به حالت پشتیبان</h3>
+        <label for="suChatId">شناسهٔ چت کاربر</label>
+        <input id="suChatId" type="text" inputmode="numeric" dir="ltr" autocomplete="off" maxlength="21">
+        <label for="suName">نام (اختیاری)</label>
+        <input id="suName" type="text" maxlength="40">
+        <div class="actions"><button type="button" id="suAdd" class="primary">افزودن</button></div>
+      </div>
+    </section>
+
+    <section id="sec-access" hidden>
+      <div class="card">
+        <div class="h-row"><h2>وضعیت دسترسی به پنل</h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="آدرس و پورت بعد از ری‌استارت ربات اعمال می‌شوند؛ رمز بلافاصله. اگر فراموش کردید یا قفل شدید، فایل data/admin_access.json را پاک کنید تا تنظیمات .env برگردد."></span></div>
+        <div id="accessStatus"></div>
+      </div>
+      <div class="card">
+        <div class="h-row"><h2>تنظیمات دسترسی</h2></div>
+        <div class="acc-form">
+          <label for="accMode">چه کسی می‌تواند پنل را باز کند؟</label>
+          <select id="accMode"><option value="local">فقط همین رایانه</option><option value="network">رایانه‌های دیگر در شبکه (با رمز)</option></select>
+          <div id="accHostRow" hidden>
+            <label for="accHost">آدرس شنود</label>
+            <input id="accHost" type="text" dir="ltr" inputmode="decimal" placeholder="0.0.0.0" autocomplete="off">
+            <small class="meta">0.0.0.0 یعنی از هر کارت شبکه؛ یا IP همین رایانه را بنویسید.</small>
+          </div>
+          <label for="accPort">پورت</label>
+          <input id="accPort" type="text" inputmode="numeric" maxlength="5" dir="ltr" autocomplete="off">
+
+          <h3>رمز عبور</h3>
+          <small id="accPwHint" class="meta"></small>
+          <div id="accCurrentRow" hidden>
+            <label for="accCurrent">رمز فعلی (برای تغییر یا حذف رمز لازم است)</label>
+            <input id="accCurrent" type="password" autocomplete="current-password">
+          </div>
+          <label for="accNew">رمز جدید</label>
+          <input id="accNew" type="password" autocomplete="new-password">
+          <label for="accConfirm">تکرار رمز جدید</label>
+          <input id="accConfirm" type="password" autocomplete="new-password">
+          <label id="accRemoveRow" class="check" hidden><input id="accRemove" type="checkbox"> حذف رمز (فقط وقتی پنل روی همین رایانه است)</label>
+        </div>
+        <div class="actions">
+          <button type="button" id="accSave" class="primary">ذخیره</button>
+          <button type="button" id="accRestart" class="ghost" hidden>ری‌استارت برای اعمال آدرس و پورت</button>
+        </div>
+        <details class="acc-help">
+          <summary>از سیستم دیگر باز نمی‌شود؟</summary>
+          <p>۱) روی سیستم دوم در PowerShell این دستور را بزنید. اگر <code class="inline" dir="ltr">TcpTestSucceeded : False</code> دیدید، فایروال یا شبکه جلوی اتصال را گرفته است:</p>
+          <code id="accTest" class="block" dir="ltr"></code>
+          <p>۲) فایروال ویندوز بدون دسترسی Administrator تغییر نمی‌کند. از مدیر سیستم سرور بخواهید یک بار این دستور را در CMD با Run as administrator اجرا کند:</p>
+          <code id="accNetsh" class="block" dir="ltr"></code>
+          <p>۳) اگر دسترسی مدیر ممکن نیست، به‌جای باز کردن پورت ورودی می‌شود از یک تونل خروجی (مثل SSH معکوس به سروری که هر دو سیستم به آن دسترسی دارند) استفاده کرد.</p>
+        </details>
+      </div>
+    </section>
+
+    <!-- پشتیبان‌گیری و نمود فایل‌ها -->
+    <section id="sec-backup" hidden>
+      <div class="card">
+        <div class="h-row"><h2>وضعیت پشتیبان</h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="همه‌چیز در دیتابیس است. فایل‌های پوشهٔ data نمود قابل‌خواندن‌اند و با این دکمه به‌روز می‌شوند. اگر پشتیبان تازه نباشد، ربات هنگام بستن هشدار می‌دهد."></span></div>
+        <div id="backupStatus"></div>
+        <div class="actions"><button type="button" id="backupRun" class="primary">پشتیبان‌گیری (به‌روزرسانی فایل‌های data)</button></div>
+      </div>
+      <div class="card">
+        <div class="h-row"><h2>بازیابی از فایل‌ها</h2></div>
+        <p class="meta">اگر فایل‌های مستندات را دستی ویرایش کرده‌اید، با این بخش متن آن‌ها به دیتابیس برمی‌گردد. متن فعلی دیتابیس برای موارد انتخاب‌شده جایگزین می‌شود.</p>
+        <div id="backupImportChecks" class="acc-form"></div>
+        <div class="actions"><button type="button" id="backupImport" class="ghost">بازیابی از فایل‌های انتخاب‌شده</button></div>
+      </div>
+      <div class="card">
+        <div class="h-row"><h2>فایل‌های پوشهٔ data</h2></div>
+        <div id="backupFiles"></div>
+      </div>
+    </section>
+
+    <!-- اطلاعیه‌ها -->
+    <section id="sec-announcements" hidden>
+      <div class="card">
+        <div class="h-row"><h2 id="annFormTitle">اطلاعیهٔ جدید</h2><span class="tip" tabindex="0" role="note" aria-label="راهنمای فرم" data-tip="اطلاعیه می‌تواند عمومی باشد یا با کلیدواژه فقط برای پیام‌های مرتبط نمایش داده شود. مدت اعتبار را مشخص کنید؛ بدون انقضا نیز قابل ثبت است.">؟</span></div>
+        <label for="annText">متن اطلاعیه</label>
+        <textarea id="annText" rows="3" maxlength="1000"></textarea>
+        <label for="annKeys">کلیدواژه‌ها (اختیاری، با ویرگول جدا کنید)</label>
+        <input id="annKeys" type="text" placeholder="مثلاً: 502، خطای 503">
+
+        <label for="annHours">مدت اعتبار</label>
+        <select id="annHours"></select>
+        <div class="actions">
+          <button type="button" id="annSave" class="primary">ثبت اطلاعیه</button>
+          <button type="button" id="annCancel" class="ghost" hidden>انصراف از ویرایش</button>
+        </div>
+      </div>
+      <div class="card"><h2>اطلاعیه‌های فعال</h2><div id="annList" class="stack"></div></div>
+    </section>
+
+    <!-- پرسش‌های متداول -->
+    <section id="sec-faqs" hidden>
+      <div class="faq-side">
+        <div class="card">
+        <div class="h-row"><h2 id="faqFormTitle">پرسش متداول جدید</h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="پاسخ پرسش‌های بسیار نزدیک به این‌ها بدون مدل داده می‌شود؛ هم‌زمان در متن مدل هم می‌آیند تا پاسخ‌های مدل با آن‌ها ناسازگار نشود.">؟</span></div>
+        <label for="faqQ">پرسش</label>
+        <input id="faqQ" type="text" maxlength="500">
+        <label for="faqA">پاسخ</label>
+        <textarea id="faqA" rows="5" maxlength="4000"></textarea>
+        <div id="faqAliasBox">
+          <label for="faqAliases">عبارت‌های مشابه (هر خط یکی، اختیاری)</label>
+          <textarea id="faqAliases" rows="3"></textarea>
+        <div class="actions"><button type="button" id="faqSuggest" class="ghost small">پیشنهاد عبارت با مدل</button></div>
+        </div>
+        <div class="actions">
+          <button type="button" id="faqSave" class="primary">ذخیره</button>
+          <button type="button" id="faqCancel" class="ghost" hidden>انصراف از ویرایش</button>
+        </div>
+      </div>
+      </div>
+      <div class="card">
+        <div class="h-row"><h2>فهرست پرسش‌های متداول <span id="kbFaqCount" class="count soft"></span></h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="همهٔ این پرسش‌ها همین الان فعال‌اند و بدون مدل پاسخ داده می‌شوند. با «ویرایش»، پرسش در فرم بالا باز می‌شود؛ تغییر پرسش‌های پایگاه دانش در همان پایگاه دانش ذخیره و بلافاصله اعمال می‌شود (نسخهٔ قبلی در بخش «پایگاه دانش» قابل بازگردانی است).">؟</span></div>
+        <div class="toolbar faq-toolbar"><label for="faqSearch" class="sr">جست‌وجو در پرسش‌ها</label><input id="faqSearch" type="search" placeholder="جست‌وجو در پرسش‌ها و پاسخ‌ها"><span id="faqSearchCount" class="hint"></span></div>
+        <div id="kbFaqList" class="stack"></div>
+      </div>
+      <div class="card faq-wide">
+        <div class="h-row"><h2>فعل‌های محاوره‌ای <span id="colCustom" class="badge muted"></span></h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="فعل‌هایی مثل «بگیرم» در تطبیق پرسش‌ها حذف می‌شدند؛ این نگاشت آن‌ها را به واژهٔ رایج مستندات (مثلاً «دریافت») می‌برد تا «چطور توکن بگیرم؟» به پرسش «دریافت توکن» برسد. روی پیام کاربر و همهٔ پرسش‌ها و عبارت‌های مشابه یکسان اعمال می‌شود.">؟</span></div>
+        <div id="colRows" class="stack"></div>
+        <div class="col-form">
+          <div><label for="colSrc">فعل محاوره‌ای</label><input id="colSrc" type="text" maxlength="40" placeholder="بگیرم"></div>
+          <div><label for="colDst">واژهٔ مستندات</label><input id="colDst" type="text" maxlength="40" placeholder="دریافت"></div>
+          <button type="button" id="colAdd" class="primary">افزودن</button>
+          <button type="button" id="colSuggest" class="ghost">پیشنهاد واژه با مدل</button>
+        </div>
+        <div id="colSuggestions" class="actions"></div>
+        <div class="actions"><button type="button" id="colMerge" class="ghost">افزودن پیش‌فرض‌های جدید</button><button type="button" id="colReset" class="ghost">بازگشت به پیش‌فرض</button></div>
+      </div>
+    </section>
+
+    <!-- سوالات نامرتبط -->
+    <!-- ارزیابی خودکار -->
+    <section id="sec-eval" hidden>
+      <div class="card eval-intro">
+        <h2>این صفحه چه می‌کند؟</h2>
+        <p class="hint">ربات هر بار که مستندات، پرسش‌های متداول یا تنظیمات تغییر می‌کند، خودکار چند صد پرسش آزمایشی را بررسی می‌کند. این بررسی بدون صدا زدن مدل و بدون هزینه انجام می‌شود و دو چیز را می‌سنجد: اینکه هر پرسش به مسیر درست رفته باشد (مثلاً جواب مستقیم پرسش متداول یا رد پرسش بی‌ربط)، و اینکه وقتی پرسشی به مدل رفته، بخش مربوط از مستندات در متن آن باشد.</p>
+        <p class="hint">این آزمون کیفیت متن پاسخ مدل را نمی‌سنجد. اگر موردی «نیاز به بررسی» دارد، معمولاً باید یک پرسش متداول، عبارت مشابه یا بخش مستندات اصلاح شود.</p>
+      </div>
+      <div class="card">
+        <div class="h-row"><h2>نتیجهٔ آزمون ربات</h2><span id="evalState" class="badge muted"></span></div>
+        <p id="evalMeta" class="hint"></p>
+        <div id="evalSummary" class="eval-summary"></div>
+        <div id="evalCards" class="cards"></div>
+        <label class="check"><input type="checkbox" id="evalAuto"> اجرای خودکار: بعد از هر تغییر در مستندات، پرسش‌های متداول یا تنظیمات، آزمون دوباره اجرا شود</label>
+        <div class="actions"><button type="button" id="evalRun" class="primary">اجرای آزمون دوباره</button></div>
+      </div>
+      <details class="card eval-details"><summary>جدول جزئیات به تفکیک نوع پرسش</summary><p class="hint">هر ردیف یک دسته از پرسش‌های آزمایشی است. ستون «مستند درست» نشان می‌دهد وقتی پرسش به مدل رفته، بخش مربوط همراهش بوده است یا نه.</p><div id="evalTable" class="table-wrap"></div></details>
+      <div class="card"><div class="h-row"><h2>پرسش‌های ناموفق <span id="evalFailCount" class="count soft"></span></h2></div><p class="hint">این پرسش‌ها به مسیر یا مستند مورد انتظار نرسیدند. برای عبارت‌های مشابه، معمولاً باید همان عبارت را به پرسش متداول اضافه کنید. «پذیرفتن مسیر ربات» فقط وقتی بزنید که پاسخ مدل برای آن پرسش قابل قبول است.</p><div id="evalFailures" class="stack"></div>
+        <div class="eval-sub">
+          <h3>مسیرهایی که پذیرفته‌اید <span id="evalAcceptedCount" class="count soft"></span></h3>
+          <p class="hint">این پرسش‌ها به مسیری که ربات انتخاب کرده می‌روند و دیگر ناموفق حساب نمی‌شوند. با «برگرداندن» به مسیر اصلی برمی‌گردند.</p>
+          <div id="evalAccepted" class="stack"></div>
+        </div></div>
+      <div class="card eval-own">
+        <div class="h-row"><h2>پرسش‌های آزمایشی خودم</h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="پرسش‌های واقعی را با نتیجهٔ مورد انتظارشان اضافه کنید تا با هر تغییر خودکار بررسی شوند. می‌توانید از صفحهٔ «آزمایش پیام» هم با یک کلیک اضافه کنید.">؟</span></div>
+        <p class="hint">پرسش‌هایی که کاربران واقعاً می‌پرسند را اینجا ثبت کنید تا با هر تغییر بررسی شوند.</p>
+        <div class="eval-sub">
+          <h3>۱. افزودن پرسش جدید</h3>
+          <label for="evalQ">پرسش</label>
+          <input id="evalQ" type="text" maxlength="1000">
+          <label for="evalRoutes">مسیری که انتظار دارید (برای چند مورد، Ctrl یا ⌘ را نگه دارید)</label>
+          <select id="evalRoutes" multiple size="6"></select>
+          <label for="evalMust">کلمه‌ای که باید در متن ارسالی به مدل باشد (اختیاری؛ فقط برای مسیر «پاسخ از مدل»)</label>
+          <input id="evalMust" type="text" maxlength="300">
+          <div class="actions"><button type="button" id="evalAdd" class="primary">افزودن پرسش</button></div>
+        </div>
+        <div class="eval-sub">
+          <h3>۲. پرسش‌های ثبت‌شده <span id="evalCasesCount" class="count soft"></span></h3>
+          <p class="hint">هر پرسش در هر آزمون بررسی می‌شود. پرسش‌های ناموفق یا تازه‌اضافه‌شده در بالا می‌مانند و پرسش‌های درستِ آخرین اجرا زیر «درست در آخرین اجرا» جمع می‌شوند؛ «غیرفعال کردن» آن را موقتاً از آزمون خارج می‌کند و «حذف» برای همیشه پاکش می‌کند.</p>
+          <div id="evalCases" class="stack"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- پاسخ‌های پیش‌فرض -->
+    <section id="sec-replies" hidden>
+      <div class="reply-toolbar">
+        <label for="replySearch" class="sr">جستجو در پاسخ‌های پیش‌فرض</label>
+        <input id="replySearch" type="search" placeholder="جستجو در عنوان، متن یا زمان ارسال…">
+        <span id="replyCount" class="hint" aria-live="polite"></span>
+      </div>
+      <div id="replyTabs" class="tabs reply-tabs" role="tablist" aria-label="دسته‌های پاسخ"></div>
+      <div id="replyList"></div>
+      <p id="replyNone" class="empty" hidden>پاسخی با این جستجو پیدا نشد.</p>
+    </section>
+
+    <section id="sec-irrelevant" hidden>
+      <div class="card">
+        <div class="h-row"><h2>پاسخ سوالات نامرتبط</h2><span class="tip" tabindex="0" role="note" aria-label="راهنمای فرم" data-tip="این متن برای پیام‌های نامرتبط مانند سلام، تشکر یا موضوع خارج از سرویس‌ها، بدون استفاده از مدل ارسال می‌شود و بعد از ذخیره بلافاصله اعمال خواهد شد.">؟</span></div>
+        <label for="irrReplyText">متن پاسخ</label>
+        <textarea id="irrReplyText" rows="9" maxlength="3500"></textarea>
+        <p id="irrReplyState" class="hint" role="status" aria-live="polite"></p>
+        <div class="actions">
+          <button type="button" id="irrReplySave" class="primary">ذخیرهٔ پاسخ</button>
+          <button type="button" id="irrReplyReset" class="ghost">بازگشت به پیش‌فرض</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="h-row"><h2 id="irrFormTitle">واژه یا جملهٔ بی‌ربط جدید</h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="پیامی که فقط از این واژه‌ها/جمله‌ها (با فاصله یا علامت نگارشی بین آن‌ها) ساخته شده باشد، بدون مدل پاسخ راهنما می‌گیرد؛ مثلاً «سلام»، «ممنون»، «خسته نباشید». اگر پیام کلمه‌ای دیگر هم داشته باشد (مثلاً «سلام خطای 401 می‌گیرم») بی‌ربط حساب نمی‌شود. بعد از ذخیره بلافاصله اعمال می‌شود.">؟</span></div>
+        <label for="irrPhrase">واژه یا جمله</label>
+        <input id="irrPhrase" type="text" maxlength="80" placeholder="مثلاً: دمت گرم">
+        <div class="actions">
+          <button type="button" id="irrSave" class="primary">افزودن</button>
+          <button type="button" id="irrCancel" class="ghost" hidden>انصراف از ویرایش</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="h-row"><h2>آزمایش سریع</h2><span class="tip" tabindex="0" role="note" aria-label="راهنمای فرم" data-tip="بدون مصرف سهمیه مشخص می‌کند پیام نمونه توسط ربات نامرتبط تشخیص داده می‌شود یا خیر. برای مشاهده کل مسیر پردازش، از بخش «آزمایش پیام» استفاده کنید.">؟</span></div>
+        <form id="irrTestForm" class="inline-form">
+          <label for="irrTest" class="sr">پیام نمونه</label>
+          <input id="irrTest" type="text" maxlength="1000" placeholder="پیام نمونه را بنویسید">
+          <button type="submit" class="primary">بررسی</button>
+        </form>
+        <p id="irrTestOut" class="hint" role="status" aria-live="polite"></p>
+      </div>
+      <div class="card">
+        <div class="h-row"><h2>فهرست واژه‌ها و جمله‌ها <span id="irrCount" class="count soft"></span></h2></div>
+        <div class="toolbar tools">
+          <label for="irrQ" class="sr">جست‌وجو در فهرست</label>
+          <input id="irrQ" type="search" placeholder="جست‌وجو در فهرست">
+          <button type="button" id="irrRestore" class="ghost" hidden>بازگرداندن پیش‌فرض‌های حذف‌شده</button>
+        </div>
+        <div id="irrList" class="stack"></div>
+
+      </div>
+    </section>
+
+    <!-- پایگاه دانش -->
+    <section id="sec-knowledge" hidden>
+      <div class="card">
+        <div class="section-head"><div class="h-row"><h2>پایگاه دانش</h2><span class="tip" tabindex="0" role="note" aria-label="راهنمای فرم" data-tip="هر بخش سرویس با «# سرویس …» شروع می‌شود. پس از ذخیره، مستندات و حافظه پاسخ‌ها بلافاصله تازه می‌شوند و نسخه قبلی قابل بازگردانی است.">؟</span></div><span class="badge info">ویرایش پیشرفته</span></div>
+        <div class="kb-index">
+          <div class="kb-chips" role="group" aria-label="فیلتر فهرست ساختار پایگاه دانش">
+            <button type="button" class="kb-chip" data-kb-filter="all" aria-pressed="true">همه <span class="count soft" id="kbCntAll"></span></button>
+            <button type="button" class="kb-chip" data-kb-filter="service" aria-pressed="false">سرویس‌ها <span class="count soft" id="kbCntService"></span></button>
+            <button type="button" class="kb-chip" data-kb-filter="common" aria-pressed="false">بخش عمومی <span class="count soft" id="kbCntCommon"></span></button>
+            <button type="button" class="kb-chip" data-kb-filter="faq" aria-pressed="false">پرسش‌های متداول <span class="count soft" id="kbCntFaq"></span></button>
+          </div>
+          <ul id="kbIndexList" class="kb-index-list"></ul>
+        </div>
+        <label for="kbText" class="sr">متن پایگاه دانش</label>
+        <textarea id="kbText" class="mono" rows="22" dir="auto" spellcheck="false"></textarea>
+        <div class="meta-row"><span id="kbCounter"></span><span id="kbDirty" class="pill warn" hidden>ذخیره‌نشده</span></div>
+        <div class="actions">
+          <button type="button" id="kbSave" class="primary">ذخیره</button>
+          <button type="button" id="kbValidate" class="ghost">بررسی ساختار</button>
+          <button type="button" id="kbReload" class="ghost">بارگذاری دوباره از فایل</button>
+          <button type="button" id="kbUpload" class="ghost">بارگذاری فایل Markdown</button>
+          <input type="file" id="kbFile" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden>
+        </div>
+        <div id="kbReport" aria-live="polite"></div>
+      </div>
+      <div class="card" id="kbAddCard">
+        <div class="section-head"><div class="h-row"><h2>افزودن مطلب ساختاریافته</h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="مطلب را با فرم وارد کنید. سیستم آن را با قالب درست در جای مناسب فایل می‌گذارد، پیش‌نمایش می‌دهد و فقط با «افزودن» ذخیره می‌کند. متن ویرایشگر بالا تا قبل از ذخیره دست‌نخورده می‌ماند.">؟</span></div></div>
+        <label for="kbAddType">نوع مطلب</label>
+        <select id="kbAddType">
+          <option value="service">سرویس جدید</option>
+          <option value="section">بخش عمومی</option>
+          <option value="faq">پرسش متداول (داخل متن مستندات)</option><option value="doc">از فایل یا متن خام</option>
+        </select>
+        <div id="kbAddTitleBox"><label for="kbAddTitle" id="kbAddTitleLabel">نام سرویس</label><input id="kbAddTitle" type="text" maxlength="120"></div>
+        <div id="kbAddTargetBox" hidden><label for="kbAddTarget">قرار گرفتن در</label><select id="kbAddTarget"></select></div>
+        <div id="kbAddQBox" hidden><label for="kbAddQ">پرسش</label><input id="kbAddQ" type="text" maxlength="500"></div>
+        <div id="kbAddABox" hidden><label for="kbAddA">پاسخ</label><textarea id="kbAddA" rows="4" maxlength="4000"></textarea></div>
+        <div id="kbAddAliasBox" hidden><label for="kbAddAliases">عبارت‌های مشابه (هر خط یکی، اختیاری)</label><textarea id="kbAddAliases" rows="2"></textarea></div>
+        <div id="kbImportBox" hidden><label for="kbImportFile">فایل (اختیاری)</label><input id="kbImportFile" type="file" accept=".txt,.md,.json,.xml,.http,.sh,.text,text/plain"><label for="kbImportRaw">یا متن خام را اینجا بچسبانید</label><textarea id="kbImportRaw" rows="6" maxlength="200000"></textarea><div class="actions"><button type="button" id="kbImportSuggest" class="ghost">پیشنهاد عنوان، جای قرارگیری و پیش‌نویس</button></div><p id="kbImportNote" class="hint" role="status" aria-live="polite"></p></div><div id="kbAddBodyBox"><label for="kbAddBody">متن</label><textarea id="kbAddBody" rows="8" maxlength="200000"></textarea></div>
+        <div class="actions"><button type="button" id="kbAddPreview" class="ghost">پیش‌نمایش</button><button type="button" id="kbAddApply" class="primary">افزودن به پایگاه دانش</button></div>
+        <pre id="kbAddOut" class="diff" hidden></pre>
+      </div>
+      <div class="card">
+        <h2>نسخه‌های ذخیره‌شده</h2>
+        <div id="kbVersions" class="stack"></div>
+      </div>
+    </section>
+
+    <!-- لاگ -->
+    <section id="sec-memory" hidden>
+      <div class="card">
+        <div class="h-row"><h2>حافظهٔ پاسخ‌ها</h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="پاسخ‌هایی که مدل پیش‌تر ساخته و تا «مدت حافظهٔ پاسخ» نگه داشته می‌شوند تا پرسش‌های تکراری بدون مدل و بدون هزینه جواب بگیرند. منبع اصلی در پایگاه داده است و بعد از ری‌استارت هم می‌ماند؛ اگر مستندات یا تنظیمات از آخرین اجرا عوض شده باشند، کنار گذاشته می‌شوند. نمود خواندنی آن در data/answer_memory.txt است (فقط خواندنی؛ ویرایش دستی آن اثری ندارد).">؟</span></div>
+        <div id="memStats" class="meta-row"></div>
+        <div class="toolbar faq-toolbar">
+          <label for="memSearch" class="sr">جست‌وجو در حافظه</label>
+          <input id="memSearch" type="search" placeholder="جست‌وجو در پرسش‌ها و پاسخ‌ها">
+          <label for="memScope" class="sr">محدوده</label>
+          <select id="memScope"><option value="all">همه</option><option value="global">سراسری (همهٔ کاربران)</option><option value="user">گفتگوهای کاربران</option></select>
+          <button type="button" id="memRefresh" class="ghost small">تازه‌سازی</button>
+        </div>
+        <div id="memSummary" class="hint"></div>
+        <div id="memList" class="stack"></div>
+        <div class="actions"><button type="button" id="memPrev" class="ghost small">قبلی</button><span id="memPage" class="hint"></span><button type="button" id="memNext" class="ghost small">بعدی</button></div>
+        <div class="actions">
+          <button type="button" id="memExport" class="ghost">نوشتن دوباره در فایل نمود</button>
+          <button type="button" id="memClear" class="ghost danger">پاک کردن کل حافظه</button>
+        </div>
+      </div>
+    </section>
+    <section id="sec-logs" hidden>
+      <form id="logFilters" class="card chat-filters" role="search">
+        <div class="chat-search">
+          <label for="fq" class="sr">جست‌وجو در گفتگوها</label>
+          <input id="fq" type="search" autocomplete="off" placeholder="جست‌وجو در پرسش، پاسخ یا نام…">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm9 16-4.3-4.3"/></svg>
+        </div>
+        <label for="fstatus" class="sr">وضعیت</label>
+        <select id="fstatus"><option value="">همه وضعیت‌ها</option></select>
+        <div class="seg" role="group" aria-label="بازه زمانی">
+          <button type="button" id="rangeToday" aria-pressed="false">امروز</button>
+          <button type="button" id="range7" aria-pressed="false">۷ روز اخیر</button>
+          <button type="button" id="rangeCustom" aria-pressed="false">بازه دلخواه</button>
+        </div>
+        <div class="chat-date"><label for="ffrom" class="sr">از تاریخ (شمسی)</label><input id="ffrom" type="text" dir="ltr" inputmode="numeric" placeholder="از تاریخ" autocomplete="off"></div>
+        <span class="hint chat-date-sep" aria-hidden="true">تا</span>
+        <div class="chat-date"><label for="fto" class="sr">تا تاریخ (شمسی)</label><input id="fto" type="text" dir="ltr" inputmode="numeric" placeholder="تا تاریخ" autocomplete="off"></div>
+        <button type="submit" class="sr">جست‌وجو</button>
+      </form>
+
+      <div class="card chat-card">
+        <div class="chat-layout">
+          <aside class="chat-list" id="chatList" aria-label="فهرست گفتگوها">
+            <div class="chat-inbox">
+              <div class="chat-inbox-head">
+                <div class="chat-inbox-title">صندوق گفتگو</div>
+                <div class="chat-inbox-actions">
+                  <button type="button" id="logRefresh" class="icon-btn" aria-label="تازه‌سازی فهرست" title="تازه‌سازی فهرست"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.8-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.8 4L20 15M20 20v-5h-5"/></svg></button>
+                  <button type="button" id="logExport" class="icon-btn" aria-label="خروجی CSV" title="خروجی CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 20h14"/></svg></button>
+                </div>
+              </div>
+              <div class="chat-inbox-tiles">
+                <div class="chat-inbox-tile"><span class="chat-inbox-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4V5Z"/></svg></span><span class="chat-inbox-text"><strong id="inboxMessages">—</strong><span>پیام‌ها</span></span></div>
+                <div class="chat-inbox-tile"><span class="chat-inbox-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19M9.5 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm7 8v-1a3 3 0 0 0-2-2.8M14 4.2a3.5 3.5 0 0 1 0 6.6"/></svg></span><span class="chat-inbox-text"><strong id="inboxUsers">—</strong><span>کاربران</span></span></div>
+              </div>
+            </div>
+            <div id="chatListBody"></div>
+            <div class="pager"><button type="button" id="logPrev" class="ghost small">قبلی</button><span id="logPage"></span><button type="button" id="logNext" class="ghost small">بعدی</button></div>
+          </aside>
+          <div class="chat-thread" id="chatThread">
+            <div class="chat-thread-body messages-container" id="chatThreadBody" role="log" aria-live="polite" aria-label="پیام‌های گفتگو"></div>
+            <form class="chat-thread-reply" id="chatReplyForm" hidden>
+              <textarea id="chatReplyText" rows="2" maxlength="3500" placeholder="پاسخ اپراتور را بنویسید…" aria-label="پاسخ اپراتور"></textarea>
+              <div class="actions">
+                <button type="button" id="chatReplyImprove" class="ghost small">بهبود متن</button>
+                <button type="submit" id="chatReplySend" class="primary">ارسال</button>
+              </div>
+            </form>
+          </div>
+          <aside class="chat-profile" id="chatProfile" aria-label="اطلاعات کاربر"></aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ارسال پیام -->
+    <section id="sec-send" hidden>
+      <div class="card">
+        <div class="h-row"><h2>ارسال عمومی</h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="پیام برای همهٔ کاربرانی که تاکنون با ربات گفتگو کرده‌اند در صف ارسال قرار می‌گیرد و به‌تدریج (با تلاش مجدد در خطای شبکه) فرستاده می‌شود.">؟</span></div>
+        <p id="bcRecipients" class="hint" aria-live="polite"></p>
+        <label for="bcText">متن پیام</label>
+        <textarea id="bcText" rows="5" maxlength="4000"></textarea>
+        <div class="actions"><button type="button" id="bcSend" class="primary">ارسال به همهٔ کاربران</button></div>
+      </div>
+      <div class="card">
+        <h2>ارسال خصوصی</h2>
+        <label for="pvChat">چت آی‌دی</label>
+        <input id="pvChat" type="text" dir="ltr" inputmode="numeric" autocomplete="off" placeholder="مثلاً 123456789">
+        <label for="pvText">متن پیام</label>
+        <textarea id="pvText" rows="4" maxlength="4000"></textarea>
+        <div class="actions"><button type="button" id="pvSend" class="primary">ارسال</button></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="convDialog" aria-labelledby="convTitle">
+  <div class="dlg-head"><h2 id="convTitle">گفتگو</h2><span id="convSupportSlot"></span><button type="button" id="convClose" class="ghost small">بستن</button></div>
+  <div id="convBody" class="conv"></div>
+</dialog>
+<!-- دیالوگ تأیید/پرسش: جایگزین accessible برای confirm() و prompt() بومی -->
+<dialog id="askDialog" aria-labelledby="askTitle" aria-describedby="askMsg">
+  <h2 id="askTitle">تأیید</h2>
+  <p id="askMsg"></p>
+  <div id="askField" hidden>
+    <label for="askInput" id="askLabel">پاسخ</label>
+    <input id="askInput" type="text" autocomplete="off">
+  </div>
+  <div class="actions">
+    <button type="button" id="askOk" class="primary">تأیید</button>
+    <button type="button" id="askCancel" class="ghost">انصراف</button>
+  </div>
+</dialog>
+<div id="toasts" aria-live="polite"></div>
+  <script src="/static/admin.js"></script>
+
+</body>
+</html>

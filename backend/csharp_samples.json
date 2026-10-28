@@ -1,0 +1,76 @@
+[
+  {
+    "title": "نمونه C#: TLS 1.2 و احراز هویت پایه (header-client)",
+    "group": "ارجاع و خطا",
+    "keywords": [
+      "TLS 1.2",
+      "Tls12",
+      "SecurityProtocol"
+    ],
+    "text": "اگر خطای SSL/TLS یا «Could not establish secure channel» می‌گیرید، این بخش را قبل از اولین درخواست اجرا کنید؛ در همهٔ نمونه‌های بعدی هم باید وجود داشته باشد.\n\nusing System;\nusing System.Net;\nusing System.Net.Http;\nusing System.Net.Http.Headers;\nusing System.Text;\n\n// فعال‌سازی TLS 1.2 (در .NET Framework)\nServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;\n\n// احراز هویت پایه (Basic) با نام کاربری و رمز header-client\nvar credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes(\"HEADER_CLIENT_USERNAME:HEADER_CLIENT_PASSWORD\"));\nusing var http = new HttpClient();\nhttp.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(\"Basic\", credentials);\n\nنکته: اگر پروژه روی .NET 6 یا جدیدتر است و خطا ادامه دارد، گواهی و تنظیمات سیستم را هم بررسی کنید."
+  },
+  {
+    "title": "نمونه C#: استعلام وضعیت ثبت اسناد (REST)",
+    "group": "ارجاع و خطا",
+    "keywords": [
+      "GetRegisterDocumentRequestStatus",
+      "استعلام وضعیت ثبت"
+    ],
+    "text": "پیش‌نیاز: قبل از هر درخواست «ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;» را اجرا کنید و مقادیر HEADER_CLIENT_* و SERVICE_* و USER_* را با مقادیر واقعی جایگزین کنید (هرگز رمز واقعی را در چت نفرستید).\n\nusing System;\nusing System.Net.Http;\nusing System.Text;\nusing System.Text.Json;\nusing System.Threading.Tasks;\n\npublic static async Task<string> GetRegisterStatusAsync(long trackingCode)\n{\n    var body = new\n    {\n        Username = \"SERVICE_USERNAME\",\n        Password = \"SERVICE_PASSWORD\",\n        Password_otpCode = \"\",   // در صورت استفاده از کاربر مستقل یا ناامن، رمز ورود سامانه یا کد اعتبارسنجی\n        nationalCode = \"USER_NATIONAL_CODE\",   // برای اشخاص حقوقی شناسه ملی\n        trackingCode = trackingCode           // همان کدی که RegisterDocumentRequest برگردانده\n    };\n\n    using var http = new HttpClient();\n    var response = await http.PostAsync(\"https://pub-cix.ntsw.ir/ITWSApi/V1/GetRegisterDocumentRequestStatus\",\n        new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, \"application/json\"));\n    // ResultCode = 200 یعنی موفق؛ مقادیر دیگر را در جدول کدهای خطای راهنما ببینید\n    return await response.Content.ReadAsStringAsync();\n}\n"
+  },
+  {
+    "title": "نمونه C#: ثبت اسناد تجارت داخلی (REST)",
+    "group": "ارجاع و خطا",
+    "keywords": [
+      "RegisterDocumentRequest",
+      "ثبت اسناد تجارت داخلی"
+    ],
+    "text": "پیش‌نیاز: قبل از هر درخواست «ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;» را اجرا کنید و مقادیر HEADER_CLIENT_* و SERVICE_* و USER_* را با مقادیر واقعی جایگزین کنید (هرگز رمز واقعی را در چت نفرستید).\n\nusing System;\nusing System.Net.Http;\nusing System.Net.Http.Headers;\nusing System.Text;\nusing System.Text.Json;\nusing System.Threading.Tasks;\n\npublic static async Task<string> RegisterDocumentAsync()\n{\n    var body = new\n    {\n        Username = \"SERVICE_USERNAME\",\n        Password = \"SERVICE_PASSWORD\",\n        PasswordotpCode = \"\",   // در نمونهٔ JSON راهنما همین نام آمده؛ در جدول فیلدها «Password_otpCode» است، با مستندات تطبیق دهید\n        NationalCode = \"USER_NATIONAL_CODE\",\n        UserRoleID = \"\",\n        documentList = new[]\n        {\n            new\n            {\n                documentDate = \"2023-06-25T11:02:59.930Z\",\n                userSellType = 6,\n                statusAppointment = 0,\n                buyerInfo = new { nationalId = \"\", userRoleId = 0, name = \"\", mobile = \"\" },\n                documentDescription = \"\",\n                docNumber = \"UNIQUE_DOC_NUMBER\",\n                fromPostalCode = \"SELLER_POSTAL_CODE\",\n                toPostalCode = \"\",\n                stuffsIn = new[] { new { code = \"STUFF_CODE\", count = 1, price = 0, discount = 0, vat = 0, otherCharges = 0 } },\n                wayBill = new { status = 2, number = \"\", serial = \"\", date = \"2023-06-25T11:02:59.931Z\" },\n                relatedDocNumber = \"\",\n                importsDeclareInfo = new { prfOrderNumber = 0, preCotagId = 0, cotageCode = 0 }\n            }\n        }\n    };\n\n    using var http = new HttpClient();\n    var json = JsonSerializer.Serialize(body);\n    var response = await http.PostAsync(\"https://pub-cix.ntsw.ir/ITWSApi/V1/RegisterDocumentRequest\",\n        new StringContent(json, Encoding.UTF8, \"application/json\"));\n    return await response.Content.ReadAsStringAsync();   // کد رهگیری (trackingCode) را از خروجی ذخیره کنید\n}\n"
+  },
+  {
+    "title": "نمونه C#: استعلام جزئیات اسناد تجاری (SOAP)",
+    "group": "ارجاع و خطا",
+    "keywords": [
+      "GetSellDetails_Commercial_SI",
+      "استعلام جزئیات اسناد تجاری"
+    ],
+    "text": "پیش‌نیاز: قبل از هر درخواست «ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;» را اجرا کنید و مقادیر HEADER_CLIENT_* و SERVICE_* و USER_* را با مقادیر واقعی جایگزین کنید (هرگز رمز واقعی را در چت نفرستید).\n\nusing ServiceReference1;   // نام namespace را هنگام Add Service Reference تعیین کنید\n\nvar client = new PUBInternalTradeServicesPortTypeClient();\nclient.ClientCredentials.UserName.UserName = \"HEADER_CLIENT_USERNAME\";\nclient.ClientCredentials.UserName.Password = \"HEADER_CLIENT_PASSWORD\";\n\nvar request = new GetSellDetails_Commercial_SIRequest(new GetSellDetails_Commercial_SIRequestBody\n{\n    username = \"SERVICE_USERNAME\",\n    srvPass = \"SERVICE_PASSWORD\",\n    password_otpCode = \"\",\n    PersonNationalCode = \"USER_NATIONAL_CODE\",\n    sellTRDId = 0,        // شماره سند؛ یا این یا DocNumber\n    DocNumber = \"\"        // شماره فاکتور؛ اگر وارد شود، PersonNationalCode اجباری است\n});\n\nvar response = await client.GetSellDetails_Commercial_SIAsync(request);\n// ResultCode = 0 یعنی موفق؛ اطلاعات کالاها در ObjList است\n\nنکته: نام کلاس‌های Request/Body و کلاینت را پس از Add Service Reference با WSDL تطبیق دهید."
+  },
+  {
+    "title": "نمونه C#: استعلام اسناد تجاری (SOAP)",
+    "group": "ارجاع و خطا",
+    "keywords": [
+      "Get_InquiryDocumentsList_SI",
+      "استعلام اسناد تجاری"
+    ],
+    "text": "پیش‌نیاز: قبل از هر درخواست «ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;» را اجرا کنید و مقادیر HEADER_CLIENT_* و SERVICE_* و USER_* را با مقادیر واقعی جایگزین کنید (هرگز رمز واقعی را در چت نفرستید).\n\nusing ServiceReference1;\n\nvar client = new PUBInternalTradeServicesPortTypeClient();\nclient.ClientCredentials.UserName.UserName = \"HEADER_CLIENT_USERNAME\";\nclient.ClientCredentials.UserName.Password = \"HEADER_CLIENT_PASSWORD\";\n\nvar request = new Get_InquiryDocumentsList_SIRequest(new Get_InquiryDocumentsList_SIRequestBody\n{\n    username = \"SERVICE_USERNAME\",\n    srvPass = \"SERVICE_PASSWORD\",\n    password_otpCode = \"\",\n    PersonNationalCode = \"USER_NATIONAL_CODE\",\n    UserRoleIDstr = \"\",\n    UserRoleExtraFields = null,   // جزئیات کد نقش؛ ساختار آن را از راهنما بگیرید\n    SellTypeIdStr = \"\",         // نوع سند؛ مقدار را طبق جدول فیلدها تنظیم کنید\n    InOutStr = \"\"\n});\n\nvar response = await client.Get_InquiryDocumentsList_SIAsync(request);\n// ResultCode = 0 یعنی موفق\n\nنکته: نام کلاس‌های Request/Body را پس از Add Service Reference با WSDL تطبیق دهید."
+  },
+  {
+    "title": "نمونه C#: استعلام موجودی کاربر (SOAP)",
+    "group": "ارجاع و خطا",
+    "keywords": [
+      "Get_UserStuffSupplyList_SI",
+      "استعلام موجودی کاربر"
+    ],
+    "text": "پیش‌نیاز: قبل از هر درخواست «ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;» را اجرا کنید و مقادیر HEADER_CLIENT_* و SERVICE_* و USER_* را با مقادیر واقعی جایگزین کنید (هرگز رمز واقعی را در چت نفرستید).\n\nusing ServiceReference1;\n\nvar client = new PUBInternalTradeServicesPortTypeClient();\nclient.ClientCredentials.UserName.UserName = \"HEADER_CLIENT_USERNAME\";\nclient.ClientCredentials.UserName.Password = \"HEADER_CLIENT_PASSWORD\";\n\nvar request = new Get_UserStuffSupplyList_SIRequest(new Get_UserStuffSupplyList_SIRequestBody\n{\n    username = \"SERVICE_USERNAME\",\n    srvPass = \"SERVICE_PASSWORD\",\n    password_otpCode = \"\",\n    PersonNationalCode = \"USER_NATIONAL_CODE\",\n    UserRoleIDstr = \"\",          // اگر خالی باشد، در همهٔ نقش‌ها جستجو می‌شود\n    UserRoleExtraFields = null,\n    PostalCode = \"\",             // کد پستی انبار یا محل فعالیت؛ مطابق توضیح فیلد در راهنما\n    Stuff_Code = \"\",             // شناسهٔ کالا (اختیاری)\n    GroupID = \"\",                // کد گروه کالا (اختیاری)\n    ID_PayehInfo = \"\",           // کد طبقه کالا (اختیاری)\n    LicenseNumber = \"\"           // شماره مجوز (اختیاری)\n});\n\nvar response = await client.Get_UserStuffSupplyList_SIAsync(request);\n\nنکته: نام کلاس‌های Request/Body را پس از Add Service Reference با WSDL تطبیق دهید."
+  },
+  {
+    "title": "نمونه C#: تغییر وضعیت اسناد تجاری (SOAP)",
+    "group": "ارجاع و خطا",
+    "keywords": [
+      "ChangeDocumentState_SI",
+      "تغییر وضعیت اسناد تجاری"
+    ],
+    "text": "پیش‌نیاز: قبل از هر درخواست «ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;» را اجرا کنید و مقادیر HEADER_CLIENT_* و SERVICE_* و USER_* را با مقادیر واقعی جایگزین کنید (هرگز رمز واقعی را در چت نفرستید).\n\nusing ServiceReference1;\n\nvar client = new PUBInternalTradeServicesPortTypeClient();\nclient.ClientCredentials.UserName.UserName = \"HEADER_CLIENT_USERNAME\";\nclient.ClientCredentials.UserName.Password = \"HEADER_CLIENT_PASSWORD\";\n\nvar request = new ChangeDocumentState_SIRequest(new ChangeDocumentState_SIRequestBody\n{\n    username = \"SERVICE_USERNAME\",\n    srvPass = \"SERVICE_PASSWORD\",\n    password_otpCode = \"\",\n    PersonNationalCode = \"USER_NATIONAL_CODE\",\n    UserRoleIDstr = \"\",\n    sellTRDID = 0,                 // شماره سند\n    Status = 0,                    // وضعیت جدید؛ مقادیر مجاز را از راهنما بگیرید\n    importWarehousePostalCode = 0,\n    AddToInquery = 0,\n    OTPCode = \"\",\n    acceptSellFields = null,       // در صورت نیاز به جزئیات تأیید\n    ChangeDocumentStatus = null    // آیتم‌های این فهرست را طبق فیلدهای راهنما بسازید\n});\n\nvar response = await client.ChangeDocumentState_SIAsync(request);\n\nنکته: این نمونه الگوست؛ ساختار آیتم‌های ChangeDocumentStatus و نام کلاس‌ها را با راهنما و WSDL تطبیق دهید."
+  },
+  {
+    "title": "نمونه C#: استعلام لیست انبارهای کاربر (SOAP)",
+    "group": "ارجاع و خطا",
+    "keywords": [
+      "GetUserWareHouseList_SI",
+      "لیست انبارهای کاربر",
+      "استعلام لیست انبارهای کاربر"
+    ],
+    "text": "پیش‌نیاز: قبل از هر درخواست «ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;» را اجرا کنید و مقادیر HEADER_CLIENT_* و SERVICE_* و USER_* را با مقادیر واقعی جایگزین کنید (هرگز رمز واقعی را در چت نفرستید).\n\nusing ServiceReference1;\n\nvar client = new PUBInternalTradeServicesPortTypeClient();\nclient.ClientCredentials.UserName.UserName = \"HEADER_CLIENT_USERNAME\";\nclient.ClientCredentials.UserName.Password = \"HEADER_CLIENT_PASSWORD\";\n\nvar request = new GetUserWareHouseList_SIRequest(new GetUserWareHouseList_SIRequestBody\n{\n    username = \"SERVICE_USERNAME\",\n    srvPass = \"SERVICE_PASSWORD\",\n    password_otpCode = \"\",\n    PersonNationalCode = \"USER_NATIONAL_CODE\",\n    UserRoleIDstr = \"\",          // کد نقش؛ اگر خالی باشد، در همهٔ نقش‌ها جستجو می‌شود\n    UserRoleExtraFields = null,\n    Contractor = 0                 // مقدار را طبق توضیح فیلد Contractor در راهنما تنظیم کنید\n});\n\nvar response = await client.GetUserWareHouseList_SIAsync(request);\n// ResultCode = 0 یعنی موفق؛ فهرست انبارها در خروجی همین متد است\n\nنکته: نام کلاس‌های Request/Body را پس از Add Service Reference با WSDL تطبیق دهید."
+  }
+]

@@ -1,0 +1,47 @@
+{
+  "tuning": {
+    "chunk_min_score": 3.0,
+    "chunk_high_score": 6.0,
+    "chunk_top_k": 3,
+    "chunk_rel_cutoff": 0.6,
+    "intro_max": 2,
+    "passage_chars": 1200,
+    "max_history": 4,
+    "history_message_chars": 600,
+    "llm_max_tokens": 800,
+    "cache_ttl_seconds": 86400,
+    "low_confidence_ask": true,
+    "faq_direct": true,
+    "price_in_per_m": 0.15,
+    "price_out_per_m": 0.6,
+    "price_unit": "اعتبار",
+    "common_max_section_chars": 1500,
+    "embed_enabled": true,
+    "llm_temperature": 0.2,
+    "typing_indicator": true,
+    "processing_message": false
+  },
+  "rate_limits": [
+    {
+      "seconds": 60,
+      "count": 3
+    },
+    {
+      "seconds": 900,
+      "count": 6
+    },
+    {
+      "seconds": 3600,
+      "count": 10
+    },
+    {
+      "seconds": 86400,
+      "count": 15
+    },
+    {
+      "seconds": 2592000,
+      "count": 60
+    }
+  ],
+  "max_user_message_length": 1000
+}

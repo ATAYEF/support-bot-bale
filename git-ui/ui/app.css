@@ -1,0 +1,201 @@
+/* گیت‌یار بله — استایل رابط فارسی RTL */
+@font-face{font-family:'Vazirmatn';src:url('/fonts/Vazirmatn-400.ttf') format('truetype');font-weight:400;font-display:swap}
+@font-face{font-family:'Vazirmatn';src:url('/fonts/Vazirmatn-500.ttf') format('truetype');font-weight:500;font-display:swap}
+@font-face{font-family:'Vazirmatn';src:url('/fonts/Vazirmatn-700.ttf') format('truetype');font-weight:700;font-display:swap}
+@font-face{font-family:'Vazirmatn';src:url('/fonts/Vazirmatn-800.ttf') format('truetype');font-weight:800;font-display:swap}
+
+:root{
+  --bg:#f6f5fa; --panel:#ffffff; --panel2:#f3f1f8; --line:#e5e1ef;
+  --txt:#241f35; --muted:#6f6890;
+  --accent:#7c3aed; --accent2:#a78bfa; --on-accent:#fff;
+  --ok:#16a34a; --ok-bg:#e8f7ee; --warn:#d97706; --warn-bg:#fdf3e3;
+  --danger:#dc2626; --danger-bg:#fdeaea;
+  --add:#15803d; --add-bg:#e5f6eb; --del:#b91c1c; --del-bg:#fdecec;
+  --shadow:0 1px 2px rgba(30,20,60,.06),0 8px 24px -12px rgba(30,20,60,.18);
+  --radius:14px;
+}
+[data-theme="dark"]{
+  --bg:#141220; --panel:#1d1a2e; --panel2:#26223c; --line:#332e4d;
+  --txt:#ece9f7; --muted:#9d96bf;
+  --accent:#a78bfa; --accent2:#c4b5fd; --on-accent:#1c1533;
+  --ok:#4ade80; --ok-bg:#17281d; --warn:#fbbf24; --warn-bg:#2c2415;
+  --danger:#f87171; --danger-bg:#33191c;
+  --add:#6ee7a0; --add-bg:#142a1c; --del:#fca5a5; --del-bg:#331a1a;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px -14px rgba(0,0,0,.6);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font-family:'Vazirmatn','Segoe UI',Tahoma,sans-serif;background:var(--bg);color:var(--txt);font-size:14.5px;line-height:1.7}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:var(--accent)}
+code{background:var(--panel2);border-radius:6px;padding:.05em .4em;font-family:Consolas,monospace;font-size:.92em}
+.mono{font-family:Consolas,'Courier New',monospace}
+.hidden{display:none!important}
+
+/* ───── نوار بالا ───── */
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:1rem;
+  padding:.6rem clamp(.8rem,2vw,1.6rem);background:color-mix(in srgb,var(--panel) 88%,transparent);
+  backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:.6rem}
+.logo{display:grid;place-items:center;width:38px;height:38px;border-radius:11px;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-weight:800;font-size:1.25rem}
+[data-theme="dark"] .logo{color:var(--on-accent)}
+.brand-txt{display:flex;flex-direction:column;line-height:1.3}
+.brand-txt b{font-size:1.02rem}.brand-txt small{color:var(--muted);font-size:.76rem}
+.top-status{display:flex;gap:.5rem;align-items:center;flex:1;min-width:0;flex-wrap:wrap}
+.pill{background:var(--panel2);border:1px solid var(--line);border-radius:99px;padding:.15rem .8rem;font-size:.8rem;
+  max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pill.branch{background:color-mix(in srgb,var(--accent) 14%,var(--panel));border-color:color-mix(in srgb,var(--accent) 35%,var(--line));font-weight:700}
+.pill.warn{background:var(--warn-bg);border-color:color-mix(in srgb,var(--warn) 40%,transparent);color:var(--warn);font-weight:700}
+.top-actions{display:flex;gap:.4rem}
+.icon-btn{width:36px;height:36px;border-radius:10px;border:1px solid var(--line);background:var(--panel);
+  cursor:pointer;font-size:1.05rem;transition:.15s}
+.icon-btn:hover{background:var(--panel2)}
+
+/* ───── چیدمان ───── */
+.shell{display:grid;grid-template-columns:210px minmax(0,1fr);gap:1.2rem;
+  max-width:1400px;margin:0 auto;padding:1.2rem clamp(.8rem,2vw,1.6rem) 4rem}
+.sidenav{display:flex;flex-direction:column;gap:.3rem;position:sticky;top:76px;align-self:start}
+.sidenav button{display:flex;align-items:center;gap:.65rem;width:100%;text-align:right;border:0;
+  background:transparent;border-radius:10px;padding:.55rem .8rem;cursor:pointer;color:var(--muted);
+  font-size:.95rem;transition:.15s}
+.sidenav button i{font-style:normal;font-size:1.05rem;width:1.4rem;text-align:center}
+.sidenav button:hover{background:var(--panel2);color:var(--txt)}
+.sidenav button.active{background:color-mix(in srgb,var(--accent) 13%,var(--panel));
+  color:var(--accent);font-weight:700;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 30%,transparent)}
+.content{min-width:0}
+
+/* ───── کارت‌ها ───── */
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+  box-shadow:var(--shadow);padding:1.1rem 1.25rem;margin-bottom:1.1rem}
+.card h3{margin:0 0 .5rem;font-size:1.02rem;font-weight:800;display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.card.danger{border-color:color-mix(in srgb,var(--danger) 45%,var(--line));background:var(--danger-bg)}
+.card.note-card{background:color-mix(in srgb,var(--accent) 5%,var(--panel))}
+.hint{color:var(--muted);font-size:.85rem;margin:.15rem 0 .6rem}
+.hints{margin:.2rem 0;padding-inline-start:1.2rem;color:var(--muted);font-size:.88rem}
+.hints li{margin-bottom:.35rem}
+.note{background:var(--warn-bg);border:1px solid color-mix(in srgb,var(--warn) 35%,transparent);
+  color:var(--warn);border-radius:10px;padding:.55rem .8rem;margin-top:.6rem;font-size:.88rem}
+.note.ok{background:var(--ok-bg);color:var(--ok);border-color:color-mix(in srgb,var(--ok) 35%,transparent)}
+.note.bad{background:var(--danger-bg);color:var(--danger);border-color:color-mix(in srgb,var(--danger) 35%,transparent)}
+
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:1rem}
+.card.stat{margin-bottom:1.1rem}
+.stat-k{color:var(--muted);font-size:.82rem}
+.stat-v{font-size:1.15rem;font-weight:800;margin:.15rem 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stat-s{color:var(--muted);font-size:.78rem;min-height:1.1em}
+
+.cols2{display:grid;grid-template-columns:1fr 1fr;gap:1.1rem}
+@media(max-width:980px){.cols2{grid-template-columns:1fr}.shell{grid-template-columns:1fr}
+  .sidenav{position:static;flex-direction:row;overflow-x:auto;padding-bottom:.4rem}
+  .sidenav button{width:auto;white-space:nowrap}}
+
+/* ───── فرم‌ها ───── */
+.row{display:flex;gap:.55rem;align-items:center;margin:.4rem 0;flex-wrap:wrap}
+.row.end{justify-content:flex-end}
+.row.between{justify-content:space-between}
+input[type=text],input[type=email],input[type=password],select,textarea{
+  background:var(--panel2);border:1px solid var(--line);border-radius:10px;
+  padding:.5rem .75rem;outline:0;transition:.15s;min-width:0}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
+#pickPath{flex:1}
+textarea{width:100%;resize:vertical;line-height:1.6}
+.lbl{color:var(--muted);font-size:.88rem}
+.btn,.primary,.ghost,.danger-btn,.mini{border-radius:10px;border:1px solid transparent;
+  padding:.5rem 1.05rem;cursor:pointer;font-weight:700;transition:.15s;white-space:nowrap}
+.primary{background:var(--accent);color:var(--on-accent)}
+.primary:hover{filter:brightness(1.08)}
+.ghost{background:var(--panel);border-color:var(--line);color:var(--txt)}
+.ghost:hover{background:var(--panel2)}
+.danger-btn{background:var(--danger-bg);color:var(--danger);border-color:color-mix(in srgb,var(--danger) 35%,transparent)}
+.mini{padding:.15rem .65rem;font-size:.8rem;border-radius:8px}
+.big{padding:.75rem 1.6rem;font-size:1.05rem;border-radius:12px}
+.backup-hero{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;
+  background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 12%,var(--panel)),var(--panel))}
+
+/* ───── فهرست فایل‌ها / تاریخچه / شاخه‌ها ───── */
+.filelist{list-style:none;margin:.2rem 0;padding:0;max-height:300px;overflow:auto}
+.filelist li{display:flex;align-items:center;gap:.5rem;padding:.35rem .5rem;border-radius:8px;font-size:.88rem}
+.filelist li:hover{background:var(--panel2)}
+.filelist li.empty{color:var(--muted)}
+.filelist li .path{font-family:Consolas,monospace;direction:ltr;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.filelist li .badge{font-size:.7rem;border-radius:6px;padding:.05rem .45rem;font-weight:700}
+.badge.add{background:var(--add-bg);color:var(--add)}
+.badge.del{background:var(--del-bg);color:var(--del)}
+.badge.mod{background:var(--warn-bg);color:var(--warn)}
+.badge.new{background:var(--ok-bg);color:var(--ok)}
+.badge.conf{background:var(--danger-bg);color:var(--danger)}
+.filelist.sel li{cursor:pointer;border:1px solid transparent}
+.filelist.sel li.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+
+.loglist{list-style:none;margin:0;padding:0;max-height:520px;overflow:auto}
+.loglist li{padding:.5rem .6rem;border-radius:10px;cursor:pointer;border:1px solid transparent}
+.loglist li:hover{background:var(--panel2)}
+.loglist li.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 9%,transparent)}
+.loglist .subj{font-weight:700;font-size:.92rem}
+.loglist .meta{color:var(--muted);font-size:.76rem;display:flex;gap:.6rem;flex-wrap:wrap}
+.loglist .h{font-family:Consolas,monospace;direction:ltr;color:var(--accent);font-size:.76rem}
+
+.brlist{list-style:none;margin:0;padding:0}
+.brlist li{display:flex;align-items:center;gap:.6rem;padding:.5rem .6rem;border-radius:10px;border-bottom:1px solid var(--line)}
+.brlist li:last-child{border-bottom:0}
+.brlist .name{font-family:Consolas,monospace;direction:ltr;font-weight:700;flex:1}
+.tag{font-size:.72rem;background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);
+  border-radius:6px;padding:.05rem .5rem;font-weight:700}
+
+.steps{padding-inline-start:1.2rem;margin:.4rem 0}
+.steps li{margin-bottom:.8rem}
+.tok{margin-top:.6rem;color:var(--muted);font-size:.85rem}
+.tok summary{cursor:pointer}
+
+/* ───── جدول خلاصه ───── */
+.tbl{width:100%;border-collapse:collapse;font-size:.87rem}
+.tbl th{color:var(--muted);font-weight:700;text-align:right;border-bottom:1px solid var(--line);padding:.35rem .5rem}
+.tbl td{padding:.32rem .5rem;border-bottom:1px solid var(--line)}
+.tbl tr:hover td{background:var(--panel2)}
+.tbl td.path{font-family:Consolas,monospace;direction:ltr;text-align:left}
+.tbl .num-add{color:var(--add);font-weight:700}
+.tbl .num-del{color:var(--del);font-weight:700}
+.tbl a{cursor:pointer}
+
+/* ───── نمایش تفاضل ───── */
+.diffbox{background:var(--panel2);border:1px solid var(--line);border-radius:10px;
+  padding:.6rem .8rem;overflow:auto;max-height:440px;font-size:.8rem;line-height:1.5;white-space:pre;margin:.5rem 0}
+.diffbox.small{max-height:200px}
+.dl{display:block;direction:ltr;text-align:left}
+.dl.add{background:var(--add-bg);color:var(--add)}
+.dl.del{background:var(--del-bg);color:var(--del)}
+.dl.hunk{color:var(--muted);font-weight:700}
+.dl.file{font-weight:800;color:var(--accent)}
+.dl.conf{background:var(--warn-bg);color:var(--warn);font-weight:700}
+
+.empty-box{color:var(--muted);font-size:.9rem;padding:.8rem .2rem}
+
+/* ───── ترمینال ───── */
+.term{max-height:520px;overflow:auto;display:flex;flex-direction:column;gap:.45rem}
+.titem{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:.45rem .7rem;font-size:.8rem}
+.titem .tc{font-family:Consolas,monospace;direction:ltr;text-align:left;color:var(--accent);word-break:break-all}
+.titem .tr{display:flex;gap:.7rem;color:var(--muted);margin-bottom:.15rem}
+.titem.rc0 .tr b{color:var(--ok)}
+.titem.rcfail .tr b{color:var(--danger)}
+.titem pre{margin:.3rem 0 0;white-space:pre-wrap;direction:ltr;text-align:left;
+  max-height:130px;overflow:auto;color:var(--muted);font-size:.74rem}
+
+/* ───── توست و اعلان ───── */
+.toast{position:fixed;bottom:1.2rem;right:50%;transform:translateX(50%);z-index:50;
+  background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow);
+  border-radius:12px;padding:.6rem 1.2rem;font-size:.9rem;opacity:0;pointer-events:none;transition:.25s}
+.toast.show{opacity:1}
+.toast.ok{border-color:color-mix(in srgb,var(--ok) 45%,transparent);color:var(--ok)}
+.toast.bad{border-color:color-mix(in srgb,var(--danger) 45%,transparent);color:var(--danger)}
+
+.result-steps{margin-top:.6rem;display:flex;flex-direction:column;gap:.35rem}
+.result-steps .rs{display:flex;gap:.55rem;align-items:center;background:var(--panel2);
+  border-radius:10px;padding:.4rem .7rem;font-size:.87rem}
+.result-steps .rs .st{flex:1}
+.result-steps .rs.ok .mark{color:var(--ok)}
+.result-steps .rs.bad .mark{color:var(--danger)}
+.result-steps .rs .dt{color:var(--muted);font-size:.8rem;width:100%}
+
+#mgEdit{width:100%}
+#mgView{display:none}

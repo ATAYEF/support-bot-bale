@@ -1,0 +1,50 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+set "PYTHON="
+
+where py >nul 2>&1
+if not errorlevel 1 set "PYTHON=py -3"
+if not defined PYTHON (
+    where python >nul 2>&1
+    if not errorlevel 1 set "PYTHON=python"
+)
+
+if not defined PYTHON (
+    echo [ERROR] Python 3 was not found.
+    echo Install Python from https://www.python.org/downloads/ and enable "Add Python to PATH".
+    goto :error
+)
+
+echo Checking required package: requests
+%PYTHON% -c "import requests" >nul 2>&1
+if errorlevel 1 (
+    echo requests is not installed. Installing it now...
+    %PYTHON% -m pip install --user -r "%~dp0config\requirements.txt"
+    if errorlevel 1 (
+        echo [ERROR] Could not install requests.
+        goto :error
+    )
+)
+
+echo Starting main.py ... (auto-restart on crash; close this window or press Ctrl+C twice to stop)
+:run
+%PYTHON% "%~dp0main.py"
+if not errorlevel 1 goto :stopped
+echo.
+echo [WARN] The bot exited with an error. Restarting in 10 seconds...
+timeout /t 10 /nobreak >nul
+goto :run
+:stopped
+
+echo.
+echo The bot stopped normally. Press any key to close this window.
+pause >nul
+exit /b 0
+
+:error
+echo.
+echo The program could not start or stopped with an error.
+echo Review the messages above, then press any key to close this window.
+pause >nul
+exit /b 1
