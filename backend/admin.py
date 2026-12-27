@@ -8,6 +8,8 @@ import binascii
 import csv
 import difflib
 import io
+import zipfile
+import xml.etree.ElementTree as ET
 import re
 import time
 from dataclasses import dataclass
@@ -19,6 +21,7 @@ import hashlib
 import secrets
 import ssl
 import threading
+import os
 from html import escape as html_escape
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,16 +32,20 @@ from .cache import AnswerCache
 from .access import AdminAccess
 from .config import is_loopback_host, resolve_path
 from .preview import preview_route
-from .evaluation import accepted_add, accepted_delete, accepted_list
+from .evaluation import ACCEPTED_LIMIT, accepted_add, accepted_delete, accepted_list
+from .route_fixes import FIXES_LIMIT
 from .util import normalize, validate_colloquial
 from .util import QUESTION_WORDS, content_tokens
 from collections import Counter
 from .replies import REPLIES
 from .staff import STAFF_LIMIT
-from . import version
+from . import release
+from . import updater
 from .util import is_valid_jalali, jalali_to_gregorian
-from .routes import GROUP_OF_CATEGORY, ROUTES, SIX_STATUSES, STATUS_MODEL, codes_for_category, label, tone_of
+from .routes import GROUP_OF_CATEGORY, ROUTES, SIX_STATUSES, STATUS_FAQ, STATUS_MODEL, codes_for_category, label, tone_of
+from .syslog import LIMIT as SYSLOG_LIMIT, RING as SYSLOG
 from .knowledge import (SUPPLEMENT_TITLE, alias_owner as _alias_owner, alias_rows as _alias_rows, estimate_tokens, index_table_bounds, indexed_service_names, same_service, sha_of, validate_knowledge_text)
+from .image import sniff_image_mime
 from .store import (HISTORY_COLUMNS)
 from .util import (
     BridgeError,
@@ -61,41 +68,6 @@ logger = logging.getLogger("support-bot.admin")
 
 
 # ═══ admin_api — منطق APIهای پنل مدیریت (بدون وابستگی به HTTP)؛ جدول مسیرها در انتها ساخته می‌شود. ═══
-# عکس پروفایل کاربران از Bale (data URL، بدون تماس مرورگر با Bale). نتیجه کش می‌شود تا هر بار از Bale پرسیده نشود:
-# عکس موجود ۶ ساعت، نبودن عکس یا خطا ۱ ساعت.
-AVATAR_TTL_FOUND, AVATAR_TTL_MISSING = 6 * 3600, 3600
-_avatar_cache: Dict[str, Tuple[float, Optional[str]]] = {}
-_avatar_lock = threading.Lock()
-
-
-def _image_mime(data: bytes) -> str:
-    if data.startswith(b"\x89PNG"):
-        return "image/png"
-    if data.startswith(b"GIF8"):
-        return "image/gif"
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
-    return "image/jpeg"
-
-
-def _avatar_data_url(bale: Any, chat: str) -> Optional[str]:
-    now = time.time()
-    with _avatar_lock:
-        hit = _avatar_cache.get(chat)
-        if hit and hit[0] > now:
-            return hit[1]
-    url: Optional[str] = None
-    try:
-        data = bale.user_avatar(chat)
-        if data:
-            url = f"data:{_image_mime(data)};base64," + base64.b64encode(data).decode("ascii")
-    except Exception as exc:  # بهترین تلاش: هر خطایی (شبکه، سطح دسترسی، حجم) فقط یعنی «عکسی نشان داده نشود»
-        logger.info("عکس پروفایل کاربر %s گرفته نشد: %s", chat, exc)
-    with _avatar_lock:
-        _avatar_cache[chat] = (now + (AVATAR_TTL_FOUND if url else AVATAR_TTL_MISSING), url)
-    return url
-
-
 class HTTPError(Exception):
     def __init__(self, status: int, message: str):
         super().__init__(message)
@@ -297,6 +269,34 @@ def _kb_title_from(filename: str, masked: str) -> str:
     return stem or "مطلب جدید"
 
 
+def _docx_to_text(data: bytes) -> str:
+    """Extract paragraph and table text from a Word document."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            xml = archive.read("word/document.xml")
+    except (KeyError, zipfile.BadZipFile, OSError) as exc:
+        raise ValueError("فایل Word معتبر نیست یا محتوای سند پیدا نشد.") from exc
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError as exc:
+        raise ValueError("ساختار فایل Word قابل خواندن نیست.") from exc
+    ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+    paragraphs: List[str] = []
+    for paragraph in root.findall(".//w:p", ns):
+        parts: List[str] = []
+        for node in paragraph.iter():
+            if node.tag == "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t":
+                parts.append(node.text or "")
+            elif node.tag == "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tab":
+                parts.append("\t")
+            elif node.tag == "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}br":
+                parts.append("\n")
+        text = "".join(parts).strip()
+        if text:
+            paragraphs.append(text)
+    return "\n\n".join(paragraphs).strip()
+
+
 def _kb_place(lines: List[str], kind: str, target: Optional[str]) -> int:
     """اندیس خطی که بلوک جدید قبل از آن درج می‌شود (همیشه بیرون از بلوک اطلاعات دسترسی و یادداشت بالای آن)."""
     cred = next((i for i, ln in enumerate(lines) if "PUBLIC_CREDENTIALS_START" in ln), None)
@@ -436,6 +436,13 @@ _USER_DRAFT_SYSTEM = (
 )
 
 
+def _exclusive_flag(body: Any) -> bool:
+    return isinstance(body, dict) and body.get("exclusive") is True
+
+
+BULK_CORRECT_LIMIT = 200  # حداکثر تعداد پرسش در یک اصلاح دسته‌ای مسیر
+
+
 class AdminAPI:
     def __init__(self, app):
         self.app = app
@@ -452,25 +459,41 @@ class AdminAPI:
             "health": app.health(),
         }
 
+    def satisfaction(self, query: Dict[str, str], **_: Any) -> Dict[str, Any]:
+        """امتیازهای رضایت کاربران (/rate) در بازهٔ انتخابی داشبورد، به‌علاوهٔ مجموع از ابتدا."""
+        days = max(1, min(365, int(query.get("days") or 7)))
+        data = self.app.store.satisfaction_stats(time.time() - days * 86400)
+        everything = self.app.store.satisfaction_stats(0)
+        data["all_time"] = {"total": everything["total"], "average": everything["average"]}
+        return data
+
     def stats(self, query: Dict[str, str], **_: Any) -> Dict[str, Any]:
         days = max(1, min(365, int(query.get("days") or 7)))
         since = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
         raw = self.app.store.stats(since)
+        # پاسخ‌ها و فایل‌های کارشناس (expert_rows) فعالیت ربات نیستند: از جمع پیام‌های کاربران و میله‌ها بیرون می‌مانند
+        staff_rows = raw.get("expert_rows", 0) or 0
         groups: Dict[str, int] = {}
         for status, n in raw["by_status"].items():
             g = _status_group(status)
             groups[g] = groups.get(g, 0) + n
-        total = raw["total"] or 0
-        # پاسخ/فایل کارشناس در گروه «ارجاع» و خطای سرویس در گروه «مدل» ثبت می‌شوند؛ در نرخ ارجاع شمرده نمی‌شوند
-        referral_n = groups.get("referral", 0) - raw.get("expert_rows", 0)
+        groups["referral"] = groups.get("referral", 0) - staff_rows
+        total = max(0, (raw["total"] or 0) - staff_rows)
+        # خطای سرویس در گروه «مدل» ثبت می‌شود؛ در نرخ ارجاع و میله‌ها شمرده نمی‌شود
+        referral_n = groups["referral"]
         model_ok = groups.get("model", 0) - raw.get("error_rows", 0)
         answered_free = groups.get("faq", 0) + groups.get("cache", 0)
         model_total = model_ok + referral_n
+        # «ربات پاسخ نداد»: ارجاعی که خود ربات باعث آن شده (مدل ارجاع داد، خروجی نامعتبر، یا تکرار خطای ۴۰۱)
+        # درخواست صریح کاربر و حالت پشتیبان عمداً کنار گذاشته می‌شوند
+        by_route = raw["by_route"] or {}
+        no_answer_n = sum(by_route.get(c, 0) for c in ("referral.model", "referral.invalid_output", "referral.auth_401_repeat"))
         return {
-            "days": days, "total": total, "groups": groups, "routes": raw["by_route"], "llm_calls": raw["llm_calls"],
-            "avg_in": raw["avg_in"], "avg_out": raw["avg_out"],
+            "days": days, "total": total, "staff_rows": staff_rows, "groups": groups, "routes": by_route,
+            "llm_calls": raw["llm_calls"], "avg_in": raw["avg_in"], "avg_out": raw["avg_out"],
             "full_kb_pct": round(100 * raw["full_kb"] / raw["llm_calls"]) if raw["llm_calls"] else 0,
             "referral_pct": round(100 * referral_n / model_total) if model_total else 0,
+            "bot_no_answer_pct": round(100 * no_answer_n / total) if total else 0,
             "free_pct": round(100 * answered_free / total) if total else 0,
         }
 
@@ -546,6 +569,87 @@ class AdminAPI:
         self._credit_cache = (time.time(), result)
         return result
 
+    # ── توکن‌ها و مدل‌های سرویس ──
+    _models_cache: Tuple[float, str, List[str]] = (0.0, "", [])
+
+    def _tokens_changed(self) -> None:
+        """پس از هر تغییر توکن: اعتبار و فهرست مدل‌های ذخیره‌شده کنار گذاشته می‌شود و امبدینگ (در صورت روشن‌بودن) دوباره آماده می‌شود."""
+        self._credit_cache = (0.0, {})
+        self._models_cache = (0.0, "", [])
+        self.app.refresh_passage_vectors()
+
+    def tokens_list(self, **_: Any) -> Dict[str, Any]:
+        return {"items": self.app.tokens.listing(), "base_url": self.app.s.llm_base_url}
+
+    def token_add(self, body: Any, **_: Any) -> Dict[str, Any]:
+        label = body.get("label") if isinstance(body, dict) else None
+        token = body.get("token") if isinstance(body, dict) else None
+        activate = bool(body.get("activate")) if isinstance(body, dict) else False
+        self.app.tokens.add(label, token, activate)
+        self._tokens_changed()
+        return self.tokens_list()
+
+    def token_update(self, params: Dict[str, str], body: Any, **_: Any) -> Dict[str, Any]:
+        data = body if isinstance(body, dict) else {}
+        try:
+            self.app.tokens.update(params["id"], data.get("label"), data.get("token"))
+        except LookupError as exc:
+            raise HTTPError(404, str(exc))
+        self._tokens_changed()
+        return self.tokens_list()
+
+    def token_delete(self, params: Dict[str, str], **_: Any) -> Dict[str, Any]:
+        try:
+            self.app.tokens.delete(params["id"])
+        except LookupError as exc:
+            raise HTTPError(404, str(exc))
+        self._tokens_changed()
+        return self.tokens_list()
+
+    def token_activate(self, params: Dict[str, str], **_: Any) -> Dict[str, Any]:
+        try:
+            self.app.tokens.activate(params["id"])
+        except LookupError as exc:
+            raise HTTPError(404, str(exc))
+        self._tokens_changed()
+        return self.tokens_list()
+
+    def token_test(self, params: Dict[str, str], **_: Any) -> Dict[str, Any]:
+        """اعتبار توکن را با درخواست فهرست مدل‌ها می‌آزماید (خود توکن در پاسخ نمی‌آید)."""
+        value = self.app.tokens.value(params["id"])
+        if not value:
+            raise HTTPError(404, "توکن پیدا نشد.")
+        try:
+            models = self.app.llm.models(value)
+        except BridgeError as exc:
+            raise HTTPError(502, str(exc))
+        return {"ok": True, "models": len(models)}
+
+    @staticmethod
+    def _model_kind(name: str) -> str:
+        """برچسب حدسی از روی نام مدل؛ کاربر می‌تواند هر نامی را در فیلد بنویسد."""
+        low = name.lower()
+        if "vision" in low:
+            return "تصویری"
+        if "embed" in low:
+            return "امبدینگ"
+        return "پاسخ"
+
+    def models_list(self, **_: Any) -> Dict[str, Any]:
+        """همهٔ مدل‌های در دسترس توکن فعال، با برچسب حدسی (امبدینگ / تصویری / پاسخ)؛ ۵ دقیقه نگه‌داری می‌شود."""
+        at, key, cached = self._models_cache
+        active = self.app.s.llm_api_key
+        stamp = hashlib.sha1(f"{self.app.s.llm_base_url}\x1f{active}".encode("utf-8")).hexdigest()
+        if cached and key == stamp and time.time() - at < 300:
+            models = cached
+        else:
+            try:
+                models = self.app.llm.models()
+            except BridgeError as exc:
+                raise HTTPError(502, str(exc))
+            self._models_cache = (time.time(), stamp, models)
+        return {"items": [{"id": m, "kind": self._model_kind(m)} for m in models], "total": len(models)}
+
     # ── تنظیمات ──
     def save_settings(self, body: Any, **_: Any) -> Dict[str, Any]:
         return self.app.save_settings(body)
@@ -606,11 +710,11 @@ class AdminAPI:
 
     def ann_create(self, body: Any, **_: Any) -> dict:
         text, keywords, hours = self._ann_payload(body)
-        return self.app.ann.add(text, keywords, hours)
+        return self.app.ann.add(text, keywords, hours, _exclusive_flag(body))
 
     def ann_update(self, params: Dict[str, str], body: Any, **_: Any) -> dict:
         text, keywords, hours = self._ann_payload(body)
-        item = self.app.ann.update(int(params["id"]), text, keywords, hours)
+        item = self.app.ann.update(int(params["id"]), text, keywords, hours, _exclusive_flag(body))
         if not item:
             raise HTTPError(404, "اطلاعیه پیدا نشد.")
         return item
@@ -1018,12 +1122,42 @@ class AdminAPI:
             raise ValueError("متن پیام را وارد کنید.")
         if len(text) > 3500:
             raise ValueError("متن پیام بیش از ۳۵۰۰ نویسه است.")
+        was_in_support = self.app.store.support_user_get(params["chat"]) is not None
+        has_open_ticket = self.app.store.ticket_open_for_chat(params["chat"]) is not None
         try:
-            self.app.bale.send_message(params["chat"], text)
+            if has_open_ticket:
+                # کاربر منتظر پاسخ است: همان مسیر پاسخ ارجاع؛ ارجاعش بسته می‌شود و از «منتظر کارشناس» داشبورد حذف می‌شود
+                self.app.operator_reply(params["chat"], text, via="panel")
+            else:
+                self.app.bale.send_message(params["chat"], text)
+                self.app.store.add_history({"user_id": params["chat"], "answer": text, "route": "referral.expert_reply"})
         except BridgeError as exc:
             raise HTTPError(502, "ارسال پیام به کاربر ناموفق بود: " + str(exc)[:200])
-        self.app.store.add_history({"user_id": params["chat"], "answer": text, "route": "referral.expert_reply"})
-        return {"ok": True}
+        # پس از پاسخ کارشناس در صفحهٔ گفتگوها، کاربرِ در حالت پشتیبان (دستی یا خودکار) به پاسخ خودکار ربات برمی‌گردد
+        self.app.store.support_user_remove(params["chat"])
+        return {"ok": True, "released": was_in_support, "ticket_closed": has_open_ticket}
+
+    def user_file_send(self, params: Dict[str, str], body: Any, **_: Any) -> dict:
+        """فایل کارشناس برای کاربر از صفحه گفتگوها (JSON با فایل base64). متن اختیاری به‌عنوان توضیح فایل می‌رود."""
+        if not isinstance(body, dict):
+            raise ValueError("داده نامعتبر است.")
+        name = re.sub(r"[\\/\x00-\x1f]", "_", _text(body, "filename", 200)).strip(" .") or "file"
+        caption = str(body.get("text") or "").strip()[:1000]
+        try:
+            data = base64.b64decode(str(body.get("data") or ""), validate=True)
+        except (ValueError, binascii.Error):
+            raise ValueError("فایل نامعتبر است.")
+        if not data:
+            raise ValueError("فایل خالی است.")
+        if len(data) > MAX_REPLY_FILE:
+            raise HTTPError(413, f"حجم فایل بیش از {MAX_REPLY_FILE // (1024 * 1024)} مگابایت است.")
+        was_in_support = self.app.store.support_user_get(params["chat"]) is not None
+        try:
+            self.app.operator_reply_file(params["chat"], name, data, caption, via="panel")
+        except BridgeError as exc:
+            raise HTTPError(502, "ارسال فایل به کاربر ناموفق بود: " + str(exc)[:200])
+        self.app.store.support_user_remove(params["chat"])  # کاربر دستی هم برمی‌گردد (پاسخ از مسیر ارجاع فقط کاربر خودکار را آزاد می‌کرد)
+        return {"ok": True, "released": was_in_support}
 
     def reply_improve(self, body: Any, **_: Any) -> dict:
         """بهبود متن پیش‌نویس کارشناس با مدل؛ چیزی ارسال یا ذخیره نمی‌شود و متن در فرم می‌آید تا کارشناس بازبینی کند."""
@@ -1076,8 +1210,25 @@ class AdminAPI:
 
     def kb_import_suggest(self, body: Any, **_: Any) -> dict:
         """از متن خام (فایل یا چسباندن): عنوان و پیش‌نویس می‌سازد، جای قرارگیری را پیشنهاد می‌دهد و مقادیر حساس را ماسک می‌کند. چیزی ذخیره نمی‌شود."""
-        raw = _text(body, "text", 200_000)
         filename = _text(body, "filename", 200, required=False)
+        raw = _text(body, "text", 200_000, required=False)
+        encoded = body.get("data") if isinstance(body, dict) else None
+        if encoded:
+            if not isinstance(encoded, str):
+                raise ValueError("دادهٔ فایل نامعتبر است.")
+            if not filename.lower().endswith(".docx"):
+                raise ValueError("برای فایل Word فقط قالب .docx پشتیبانی می‌شود.")
+            try:
+                file_data = base64.b64decode(encoded, validate=True)
+            except (ValueError, binascii.Error) as exc:
+                raise ValueError("دادهٔ فایل Word قابل خواندن نیست.") from exc
+            if len(file_data) > 6_000_000:
+                raise ValueError("حجم فایل Word بیش از حد مجاز است.")
+            raw = _docx_to_text(file_data)
+            if len(raw) > 200_000:
+                raise ValueError("متن استخراج‌شده از فایل Word بیش از ۲۰۰ هزار کاراکتر است.")
+        if not raw.strip():
+            raise ValueError("فایل یا متن خام خالی است.")
         masked, findings = _mask_secrets(raw.replace("\r\n", "\n"))
         title = _kb_title_from(filename, masked)
         target = {"kind": "new", "title": ""}
@@ -1206,10 +1357,9 @@ class AdminAPI:
     _PERSIAN_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")
 
     def _version_view(self) -> dict:
-        info, default = version.release_info(), version.default_release_info()
+        info, code = release.info(), release.seed_info()
         return {"version": info["version"], "updated_at": info["updated_at"], "updated_at_iso": info["updated_at_iso"],
-                "overridden": version.is_overridden(), "default_version": default["version"],
-                "default_updated_at": default["updated_at"]}
+                "code_version": code["version"], "code_updated_at": code["updated_at"]}
 
     def version_get(self, **_: Any) -> dict:
         return self._version_view()
@@ -1231,18 +1381,27 @@ class AdminAPI:
                 raise ValueError("تاریخ باید شمسی و به شکل 1405/07/26 باشد.")
             new_date = date(*jalali_to_gregorian(*map(int, m.groups())))
         if new_version is None and new_date is None:
-            return self._version_clear()
-        version.set_override(new_version, new_date)
-        self.app.store.meta_set(version.OVERRIDE_META_KEY, version.override_payload())
+            raise ValueError("حداقل یکی از «شماره نسخه» یا «تاریخ» را وارد کنید (فیلد خالی بدون تغییر می‌ماند).")
+        release.update(self.app.store, new_version, new_date)
         return self._version_view()
 
     def version_reset(self, **_: Any) -> dict:
-        return self._version_clear()
-
-    def _version_clear(self) -> dict:
-        version.set_override(None, None)
-        self.app.store.meta_set(version.OVERRIDE_META_KEY, "")
+        """همگام‌سازی صریح با مقدار فایل version.py؛ به‌طور خودکار هیچ‌وقت اتفاق نمی‌افتد."""
+        release.reset_to_code(self.app.store)
         return self._version_view()
+
+    def update_check(self, **_: Any) -> dict:
+        return updater.check_update()
+
+    def update_install(self, **_: Any) -> dict:
+        result = updater.schedule_update()
+        if result.get("restarting"):
+            def _stop_for_update() -> None:
+                time.sleep(0.8)
+                self.app.stop()
+                os._exit(0)
+            threading.Thread(target=_stop_for_update, name="update-restart", daemon=True).start()
+        return result
 
     # ── حالت پشتیبان: پیام این کاربران فقط به پشتیبان‌ها می‌رود ──
     def users_list(self, **_: Any) -> dict:
@@ -1337,14 +1496,24 @@ class AdminAPI:
     # ── کاربران و ارسال پیام ──
     _DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 
+    def syslog_list(self, query: Dict[str, str], **_: Any) -> dict:
+        """رویدادهای سیستم (همان خط‌های کنسول)، جدیدترین اول؛ فیلتر سطح حداقل و جست‌وجو."""
+        limit = max(1, min(1000, int(query.get("limit") or 300)))
+        return {"items": SYSLOG.items(query.get("level", ""), query.get("q", ""), limit), "capacity": SYSLOG_LIMIT}
+
     def users(self, query: Dict[str, str], **_: Any) -> dict:
         limit = max(1, min(100, int(query.get("limit") or 30)))
         offset = max(0, int(query.get("offset") or 0))
-        items, total, total_messages = self.app.store.users_query(self._filters(query), self.app.staff.ids(), limit, offset)
+        support_only = str(query.get("support_only", "")).lower() in ("1", "true", "yes")
+        # گفتگوهای کارشناسان هم در فهرست دیده می‌شوند (پیام‌های آن‌ها به‌عنوان کاربر ثبت شده)؛ با is_staff مشخص می‌شوند
+        items, total, total_messages = self.app.store.users_query(self._filters(query), [], limit, offset, support_only)
+        staff = set(self.app.staff.ids())
+        for it in items:
+            it["is_staff"] = str(it["chat_id"]) in staff
+        in_support = {str(x["chat_id"]) for x in self.app.store.support_user_list()}
+        for it in items:
+            it["in_support"] = str(it["chat_id"]) in in_support
         return {"items": items, "total": total, "total_messages": total_messages, "limit": limit, "offset": offset}
-
-    def user_avatar(self, params: Dict[str, str], **_: Any) -> dict:
-        return {"photo": _avatar_data_url(self.app.bale, params["chat"])}
 
     def user_note_get(self, params: Dict[str, str], **_: Any) -> dict:
         """یادداشت داخلی پشتیبان دربارهٔ یک کاربر؛ فقط در پنل نمایش داده می‌شود و به کاربر فرستاده نمی‌شود."""
@@ -1362,7 +1531,8 @@ class AdminAPI:
     def user_stats(self, params: Dict[str, str], **_: Any) -> dict:
         """آمار پاسخ‌های یک کاربر به تفکیک دسته (مدل، FAQ، حافظه، ارجاع، پاسخ کارشناس و ...)؛ برای پنل پروفایل گفتگوها."""
         by_category = self.app.store.user_route_stats(params["chat"])
-        return {"by_category": by_category}
+        given = self.app.store.satisfaction_get(params["chat"])  # امتیاز /rate همین کاربر (یک‌بار)؛ None = هنوز نداده
+        return {"by_category": by_category, "satisfaction": {"rating": given["rating"], "ts": given["ts"]} if given else None}
 
     def send_private(self, body: Any, **_: Any) -> dict:
         chat_id = _text(body, "chat_id", 30).translate(self._DIGITS)
@@ -1441,10 +1611,12 @@ class AdminAPI:
         parts = split_text(text, self.app.s.max_message_length)
         batch = int(time.time() * 1000)
         queued = 0
-        for cid in ids:
-            for j, part in enumerate(parts):
-                if store.outbox_add(cid, part, f"bc:{batch}:{cid}:{j}"):
-                    queued += 1
+        # همهٔ درج‌ها در یک تراکنش: به‌جای یک fsync برای هر گیرنده/بخش، یک کامیت؛ و اگر وسطش خطایی بود، صف نیمه‌کاره نمی‌ماند
+        with store.transaction():
+            for cid in ids:
+                for j, part in enumerate(parts):
+                    if store.outbox_add(cid, part, f"bc:{batch}:{cid}:{j}"):
+                        queued += 1
         return {"recipients": len(ids), "queued": queued}
 
     def log_statuses(self, **_: Any) -> List[str]:
@@ -1459,7 +1631,8 @@ class AdminAPI:
         ]
 
     def logs_csv(self, query: Dict[str, str], **_: Any) -> RawResponse:
-        rows = self.app.store.export_history(self._filters(query))
+        support_only = str(query.get("support_only", "")).lower() in ("1", "true", "yes")
+        rows = self.app.store.export_history(self._filters(query), support_only=support_only)
         buf = io.StringIO()
         writer = csv.writer(buf)
         writer.writerow(HISTORY_COLUMNS)
@@ -1472,6 +1645,19 @@ class AdminAPI:
 
     def conversation(self, params: Dict[str, str], **_: Any) -> List[dict]:
         return self.app.store.history_for_chat(params["chat_id"])
+
+    def conversation_image(self, params: Dict[str, str], **_: Any) -> RawResponse:
+        media = self.app.store.history_media(params["chat_id"], int(params["history_id"]))
+        if not media:
+            raise HTTPError(404, "تصویر پیدا نشد.")
+        try:
+            data = self.app.bale.download_file(media["media_file_id"], self.app.s.image_max_bytes)
+        except Exception as exc:
+            raise HTTPError(404, "دریافت تصویر ممکن نشد.") from exc
+        mime = sniff_image_mime(data)
+        if not mime:
+            raise HTTPError(415, "قالب تصویر پشتیبانی نمی‌شود.")
+        return RawResponse(data, mime)
 
     # ── ارجاع‌ها (صندوق باز + آرشیو) ──
     def tickets(self, query: Dict[str, str], **_: Any) -> dict:
@@ -1545,8 +1731,20 @@ class AdminAPI:
             )])
         return RawResponse(("\ufeff" + buf.getvalue()).encode("utf-8"), "text/csv; charset=utf-8", "tickets.csv")
 
+    SUGGEST_READY = 3  # از این تعداد پرسش مشابه، گروه «آمادهٔ بازبینی» است و بالای صف می‌آید
+
     def suggestions(self, **_: Any) -> List[dict]:
-        return self.app.store.suggestion_list("pending")
+        items = self.app.store.suggestion_list("pending")
+        sizes: Dict[Any, int] = {}
+        for it in items:  # تعداد پرسش‌های مشابه در صف: تکرار یک پرسش برای کارشناس قابل‌دیدن باشد
+            if it.get("group_id"):
+                sizes[it["group_id"]] = sizes.get(it["group_id"], 0) + 1
+        for it in items:
+            it["group_count"] = sizes.get(it.get("group_id"), 1) if it.get("group_id") else 1
+            it["ready"] = it["group_count"] >= self.SUGGEST_READY
+        # گروه‌های آماده بالاتر؛ داخل هر بخش جدیدترین اول (ترتیب پایدار)
+        items.sort(key=lambda it: (not it["ready"], -it["group_count"]))
+        return items
 
     def suggestion_accept(self, params: Dict[str, str], body: Any, **_: Any) -> dict:
         sid = int(params["id"])
@@ -1665,14 +1863,130 @@ class AdminAPI:
         category = body.get("category") if isinstance(body, dict) else None
         if category not in SIX_STATUSES:
             raise ValueError("دستهٔ مسیر نامعتبر است.")
+        faq_id = None
+        faq_question = None
+        if category == STATUS_FAQ:  # «پاسخ از FAQ»: باید پرسش متداول پاسخ‌دهنده انتخاب شود
+            raw_question = body.get("faq_question")
+            if isinstance(raw_question, str) and raw_question.strip():  # پرسش متداول پایگاه دانش
+                faq_question = raw_question.strip()
+                if not any(f["question"].strip() == faq_question for f in self.app.knowledge.kb_faqs):
+                    raise ValueError("پرسش متداول پایگاه دانش انتخاب‌شده پیدا نشد.")
+            else:  # پرسش متداول مدیریتی (پنل)
+                try:
+                    faq_id = int(body.get("faq_id"))
+                except (TypeError, ValueError):
+                    raise ValueError("برای «پاسخ از FAQ» یک پرسش متداول انتخاب کنید.")
+                if not any(f["id"] == faq_id for f in self.app.store.faq_list()):
+                    raise ValueError("پرسش متداول انتخاب‌شده پیدا نشد.")
         codes = codes_for_category(category)
         item = self.app.store.eval_case_add(*self._eval_payload({"q": text, "routes": codes}))
         if category == STATUS_MODEL:
             self.app.route_fixes.set_model(text)
+        elif faq_question is not None:
+            self.app.route_fixes.set_faq_question(text, faq_question)
+        elif faq_id is not None:
+            self.app.route_fixes.set_faq(text, faq_id)
         else:
             self.app.route_fixes.remove(text)
         self.app.evaluator.schedule(2.0)
-        return {"ok": True, "case": item, "category": category, "routes": codes, "route_fix": category == STATUS_MODEL}
+        kind = "model" if category == STATUS_MODEL else ("faq" if (faq_id is not None or faq_question is not None) else None)
+        return {"ok": True, "case": item, "category": category, "routes": codes, "route_fix": kind is not None, "route_fix_kind": kind}
+
+    def route_bulk_correct(self, body: Any, **_: Any) -> dict:
+        """اصلاح دسته‌ای مسیر از «آزمون ربات»: همهٔ پرسش‌های انتخاب‌شده به یک دسته (و در «پاسخ از FAQ»، به یک پرسش متداول) می‌روند.
+        نتیجهٔ مورد انتظار با «پذیرفتن» ثبت می‌شود، پس هم موردهای ساختگی و هم موردهای ادمین درست حساب می‌شوند.
+        «پاسخ از مدل» و «پاسخ از FAQ» رفتار زمان اجرا را هم برای همان متن‌ها تغییر می‌دهند. اگر یکی از شرط‌ها نادرست باشد، هیچ‌چیز نوشته نمی‌شود."""
+        if not isinstance(body, dict):
+            raise ValueError("ورودی نامعتبر است.")
+        raw = body.get("texts")
+        if not isinstance(raw, list) or not raw:
+            raise ValueError("هیچ پرسشی انتخاب نشده است.")
+        if len(raw) > BULK_CORRECT_LIMIT:
+            raise ValueError(f"در هر بار حداکثر {BULK_CORRECT_LIMIT} پرسش را می‌توان اصلاح کرد.")
+        texts: List[str] = []
+        for t in raw:
+            if not isinstance(t, str) or not t.strip():
+                raise ValueError("متن یکی از پرسش‌ها نامعتبر است.")
+            if len(t.strip()) > 1000:
+                raise ValueError("متن یکی از پرسش‌ها بیشتر از ۱۰۰۰ نویسه است.")
+            if t.strip() not in texts:
+                texts.append(t.strip())
+        category = body.get("category")
+        if category not in SIX_STATUSES:
+            raise ValueError("دستهٔ مسیر نامعتبر است.")
+        faq_id = None
+        faq_question = None
+        if category == STATUS_FAQ:
+            raw_question = body.get("faq_question")
+            if isinstance(raw_question, str) and raw_question.strip():
+                faq_question = raw_question.strip()
+                if not any(f["question"].strip() == faq_question for f in self.app.knowledge.kb_faqs):
+                    raise ValueError("پرسش متداول پایگاه دانش انتخاب‌شده پیدا نشد.")
+            else:
+                try:
+                    faq_id = int(body.get("faq_id"))
+                except (TypeError, ValueError):
+                    raise ValueError("برای «پاسخ از FAQ» یک پرسش متداول انتخاب کنید.")
+                if not any(f["id"] == faq_id for f in self.app.store.faq_list()):
+                    raise ValueError("پرسش متداول انتخاب‌شده پیدا نشد.")
+        # بررسی سقف‌ها پیش از هر نوشتن، تا اصلاح نیمه‌کاره نماند
+        store, fixes = self.app.store, self.app.route_fixes
+        accepted_now = {d["q"] for d in accepted_list(store)}
+        new_accepted = len([t for t in texts if t not in accepted_now])
+        if len(accepted_now) + new_accepted > ACCEPTED_LIMIT:
+            raise ValueError(f"حداکثر {ACCEPTED_LIMIT} مسیر پذیرفته‌شده مجاز است؛ تعدادی را برگردانید.")
+        if category in (STATUS_MODEL, STATUS_FAQ) and fixes.count() + len(texts) > FIXES_LIMIT:
+            raise ValueError(f"حداکثر {FIXES_LIMIT} اصلاح مسیر مجاز است؛ تعدادی را حذف کنید.")
+        codes = codes_for_category(category)
+        for text in texts:
+            accepted_add(store, text, codes)
+            if category == STATUS_MODEL:
+                fixes.set_model(text)
+            elif faq_question is not None:
+                fixes.set_faq_question(text, faq_question)
+            elif faq_id is not None:
+                fixes.set_faq(text, faq_id)
+            else:
+                fixes.remove(text)
+        self.app.evaluator.schedule(2.0)
+        kind = "model" if category == STATUS_MODEL else ("faq" if (faq_id is not None or faq_question is not None) else None)
+        return {"ok": True, "count": len(texts), "category": category, "routes": codes, "route_fix_kind": kind}
+
+    def output_rules_list(self, **_: Any) -> dict:
+        return {"items": self.app.output_rules.list()}
+
+    def output_rule_add(self, body: Any, **_: Any) -> dict:
+        if not isinstance(body, dict):
+            raise ValueError("داده نامعتبر است.")
+        rule = self.app.output_rules.add(body.get("text", ""), body.get("forbid", ""), body.get("when", ""), body.get("answer", ""))
+        return {"ok": True, "item": rule}
+
+    def output_rule_remove(self, body: Any, **_: Any) -> dict:
+        try:
+            rid = int(body.get("id"))
+        except (AttributeError, TypeError, ValueError):
+            raise ValueError("شناسهٔ قاعده نامعتبر است.")
+        if not self.app.output_rules.remove(rid):
+            raise HTTPError(404, "این قاعده پیدا نشد.")
+        return {"ok": True}
+
+    def corrections_list(self, **_: Any) -> dict:
+        return {"items": self.app.corrections.list()}
+
+    def correction_add(self, body: Any, **_: Any) -> dict:
+        if not isinstance(body, dict):
+            raise ValueError("داده نامعتبر است.")
+        rule = self.app.corrections.add(body.get("question", ""), body.get("answer", ""), body.get("forbid", ""))
+        return {"ok": True, "item": rule}
+
+    def correction_remove(self, body: Any, **_: Any) -> dict:
+        try:
+            rid = int(body.get("id"))
+        except (AttributeError, TypeError, ValueError):
+            raise ValueError("شناسهٔ اصلاح نامعتبر است.")
+        if not self.app.corrections.remove(rid):
+            raise HTTPError(404, "این اصلاح پیدا نشد.")
+        return {"ok": True}
 
     def route_fix_remove(self, body: Any, **_: Any) -> dict:
         text = _text(body, "text", 1000)
@@ -1686,15 +2000,18 @@ class AdminAPI:
             return method, re.compile("^" + pattern + "$"), fn
 
         return [
-            R("GET", "/api/state", self.state), R("GET", "/api/stats", self.stats), R("GET", "/api/credit", self.credit), R("GET", "/api/cost", self.cost),
+            R("GET", "/api/state", self.state), R("GET", "/api/stats", self.stats), R("GET", "/api/satisfaction", self.satisfaction), R("GET", "/api/credit", self.credit), R("GET", "/api/cost", self.cost),
             R("PUT", "/api/settings", self.save_settings),
+            R("GET", "/api/tokens", self.tokens_list), R("POST", "/api/tokens", self.token_add), R("GET", "/api/models", self.models_list),
+            R("PUT", r"/api/tokens/(?P<id>[0-9a-z]{3,16})", self.token_update), R("DELETE", r"/api/tokens/(?P<id>[0-9a-z]{3,16})", self.token_delete),
+            R("POST", r"/api/tokens/(?P<id>[0-9a-z]{3,16})/activate", self.token_activate), R("POST", r"/api/tokens/(?P<id>[0-9a-z]{3,16})/test", self.token_test),
             R("POST", "/api/restart", self.restart_bot),
             R("GET", "/api/backup", self.backup_get), R("POST", "/api/backup/export", self.backup_export),
             R("POST", "/api/backup/import", self.backup_import),
             R("GET", "/api/access", self.access_get), R("POST", "/api/access", self.access_save),
             R("GET", "/api/announcements", self.ann_list), R("POST", "/api/announcements", self.ann_create),
             R("PUT", r"/api/announcements/(?P<id>\d+)", self.ann_update), R("DELETE", r"/api/announcements/(?P<id>\d+)", self.ann_delete),
-            R("GET", "/api/faqs", self.faq_list), R("GET", "/api/faqs/kb", self.faq_from_kb), R("PUT", "/api/faqs/kb", self.faq_kb_update), R("POST", "/api/faqs/kb/delete", self.faq_kb_delete), R("POST", "/api/faqs", self.faq_create), R("POST", "/api/faqs/suggest-aliases", self.faq_suggest_aliases), R("POST", "/api/reply/improve", self.reply_improve), R("POST", r"/api/users/(?P<chat>-?\d+)/draft", self.user_message_draft), R("POST", r"/api/users/(?P<chat>-?\d+)/message", self.user_message_send),
+            R("GET", "/api/faqs", self.faq_list), R("GET", "/api/faqs/kb", self.faq_from_kb), R("PUT", "/api/faqs/kb", self.faq_kb_update), R("POST", "/api/faqs/kb/delete", self.faq_kb_delete), R("POST", "/api/faqs", self.faq_create), R("POST", "/api/faqs/suggest-aliases", self.faq_suggest_aliases), R("POST", "/api/reply/improve", self.reply_improve), R("POST", r"/api/users/(?P<chat>-?\d+)/draft", self.user_message_draft), R("POST", r"/api/users/(?P<chat>-?\d+)/message", self.user_message_send), R("POST", r"/api/users/(?P<chat>-?\d+)/file", self.user_file_send),
             R("PUT", r"/api/faqs/(?P<id>\d+)", self.faq_update), R("DELETE", r"/api/faqs/(?P<id>\d+)", self.faq_delete),
             R("GET", "/api/irrelevant", self.irrelevant_list), R("POST", "/api/irrelevant", self.irrelevant_create),
             R("GET", "/api/irrelevant/reply", self.irrelevant_reply_get), R("PUT", "/api/irrelevant/reply", self.irrelevant_reply_save),
@@ -1705,7 +2022,7 @@ class AdminAPI:
             R("POST", "/api/knowledge/validate", self.kb_validate), R("POST", "/api/knowledge/add", self.kb_add), R("POST", "/api/knowledge/import/suggest", self.kb_import_suggest), R("GET", "/api/knowledge/targets", self.kb_targets), R("GET", "/api/knowledge/versions", self.kb_versions),
             R("GET", r"/api/knowledge/versions/(?P<id>\d+)", self.kb_version),
             R("GET", r"/api/knowledge/versions/(?P<id>\d+)/diff", self.kb_diff),
-            R("GET", "/api/answer-memory", self.memory_list), R("POST", "/api/answer-memory/clear", self.memory_clear), R("POST", "/api/answer-memory/export", self.memory_export), R("GET", "/api/support/staff", self.support_list), R("GET", "/api/support/users", self.users_list), R("POST", "/api/support/users", self.users_add), R("DELETE", r"/api/support/users/(?P<id>-?\d+)", self.users_remove), R("PUT", "/api/support/auto", self.users_auto_set), R("POST", "/api/support/staff", self.support_add), R("DELETE", r"/api/support/staff/(?P<id>-?\d+)", self.support_remove), R("POST", "/api/support/test", self.support_test), R("POST", "/api/expert/test", self.support_test),
+            R("GET", "/api/answer-memory", self.memory_list), R("POST", "/api/answer-memory/clear", self.memory_clear), R("POST", "/api/answer-memory/export", self.memory_export), R("GET", "/api/support/staff", self.support_list), R("GET", "/api/support/users", self.users_list), R("POST", "/api/support/users", self.users_add), R("DELETE", r"/api/support/users/(?P<id>-?\d+)", self.users_remove), R("PUT", "/api/support/auto", self.users_auto_set), R("POST", "/api/support/staff", self.support_add), R("DELETE", r"/api/support/staff/(?P<id>-?\d+)", self.support_remove), R("POST", "/api/support/test", self.support_test),
             R("DELETE", r"/api/answer-memory/(?P<id>[0-9a-f]{16})", self.memory_delete),
             R("GET", "/api/logs", self.logs), R("GET", "/api/logs/statuses", self.log_statuses), R("GET", "/api/routes", self.route_registry),
             R("GET", "/api/eval", self.eval_status), R("POST", "/api/eval/run", self.eval_run), R("PUT", "/api/eval/autorun", self.eval_autorun),
@@ -1719,9 +2036,9 @@ class AdminAPI:
             R("POST", "/api/replies/custom", self.custom_reply_create),
             R("PUT", r"/api/replies/custom:(?P<id>\d+)", self.custom_reply_update), R("DELETE", r"/api/replies/custom:(?P<id>\d+)", self.custom_reply_delete),
             R("GET", "/api/logs.csv", self.logs_csv),
-            R("GET", "/api/users", self.users),
-            R("POST", "/api/send/private", self.send_private), R("POST", "/api/send/broadcast", self.broadcast), R("GET", "/api/users/blocks", self.blocks_list), R("POST", r"/api/users/(?P<chat>-?\d+)/block", self.user_block), R("DELETE", r"/api/users/(?P<chat>-?\d+)/block", self.user_unblock), R("GET", r"/api/users/(?P<chat>-?\d+)/stats", self.user_stats), R("GET", r"/api/users/(?P<chat>-?\d+)/avatar", self.user_avatar), R("GET", r"/api/users/(?P<chat>-?\d+)/note", self.user_note_get), R("PUT", r"/api/users/(?P<chat>-?\d+)/note", self.user_note_set),
-            R("GET", r"/api/conversation/(?P<chat_id>\d+)", self.conversation),
+            R("GET", "/api/users", self.users), R("GET", "/api/syslog", self.syslog_list),
+            R("POST", "/api/send/private", self.send_private), R("POST", "/api/send/broadcast", self.broadcast), R("GET", "/api/users/blocks", self.blocks_list), R("POST", r"/api/users/(?P<chat>-?\d+)/block", self.user_block), R("DELETE", r"/api/users/(?P<chat>-?\d+)/block", self.user_unblock), R("GET", r"/api/users/(?P<chat>-?\d+)/stats", self.user_stats), R("GET", r"/api/users/(?P<chat>-?\d+)/note", self.user_note_get), R("PUT", r"/api/users/(?P<chat>-?\d+)/note", self.user_note_set),
+            R("GET", r"/api/conversation/(?P<chat_id>\d+)", self.conversation), R("GET", r"/api/conversation/(?P<chat_id>\d+)/image/(?P<history_id>\d+)", self.conversation_image),
             R("GET", "/api/tickets", self.tickets), R("GET", "/api/tickets.csv", self.tickets_csv),
             R("POST", r"/api/tickets/(?P<id>\d+)/reply", self.ticket_reply),
             R("POST", r"/api/tickets/(?P<id>\d+)/reply-file", self.ticket_reply_file),
@@ -1732,7 +2049,7 @@ class AdminAPI:
             R("POST", r"/api/suggestions/(?P<id>\d+)/reject", self.suggestion_reject),
             R("GET", "/api/unanswered", self.unanswered), R("POST", "/api/unanswered/faq", self.unanswered_faq),
             R("POST", "/api/unanswered/kb", self.unanswered_kb), R("POST", "/api/unanswered/send", self.unanswered_send), R("POST", "/api/unanswered/dismiss", self.unanswered_dismiss),
-            R("POST", "/api/dryrun", self.dryrun), R("POST", "/api/dryrun/correct", self.dryrun_correct), R("POST", "/api/route-fixes/remove", self.route_fix_remove), R("GET", "/api/version", self.version_get), R("PUT", "/api/version", self.version_put), R("POST", "/api/version/reset", self.version_reset),
+            R("POST", "/api/dryrun", self.dryrun), R("POST", "/api/dryrun/correct", self.dryrun_correct), R("POST", "/api/eval/bulk-correct", self.route_bulk_correct), R("POST", "/api/route-fixes/remove", self.route_fix_remove), R("GET", "/api/output-rules", self.output_rules_list), R("POST", "/api/output-rules", self.output_rule_add), R("POST", "/api/output-rules/remove", self.output_rule_remove), R("GET", "/api/corrections", self.corrections_list), R("POST", "/api/corrections", self.correction_add), R("POST", "/api/corrections/remove", self.correction_remove), R("GET", "/api/version", self.version_get), R("PUT", "/api/version", self.version_put), R("POST", "/api/version/reset", self.version_reset), R("GET", "/api/update/check", self.update_check), R("POST", "/api/update/install", self.update_install),
         ]
 
 # ═══ admin_server — سرور HTTP پنل مدیریت: فایل‌های ایستا + APIهای JSON. پیش‌فرض فقط روی همین رایانه؛ با ADMIN_HOST و ADMIN_PASSWORD از سیستم دیگر هم با رمز در دسترس است. ═══
@@ -1778,7 +2095,7 @@ LOGIN_PAGE = """<!DOCTYPE html>
 MAX_BODY = 4 * 1024 * 1024
 MAX_REPLY_FILE = 15 * 1024 * 1024                    # سقف فایل پاسخ کارشناس (بایت)
 MAX_FILE_BODY = MAX_REPLY_FILE * 4 // 3 + 64 * 1024  # بدنهٔ JSON با base64 بزرگ‌تر از خود فایل است
-FILE_ROUTE = re.compile(r"^/api/tickets/\d+/reply-file$")
+FILE_ROUTE = re.compile(r"^/api/(?:tickets/\d+/reply-file|users/-?\d+/file|knowledge/import/suggest)$")
 
 
 def start_admin_server(app, admin_dir: Path, host: Optional[str] = None, port: Optional[int] = None) -> Tuple[ThreadingHTTPServer, str]:
@@ -1927,7 +2244,7 @@ def start_admin_server(app, admin_dir: Path, host: Optional[str] = None, port: O
         def _serve_static(self, path: str, auth_on: bool) -> None:
             if path == "/":
                 note = ACCESS_NOTE_AUTH if auth_on else ACCESS_NOTE_LOCAL
-                body = index_html.replace("{{TOKEN}}", token).replace("{{ACCESS_NOTE}}", note).encode("utf-8")
+                body = index_html.replace("{{TOKEN}}", token).replace("{{ACCESS_NOTE}}", note).replace("{{ASSET_VERSION}}", release.info().get("version", "0")).encode("utf-8")
                 return self._headers(200, "text/html; charset=utf-8", len(body)) or self.wfile.write(body)
             name = path[len("/static/"):] if path.startswith("/static/") else ""
             file = admin_dir / name

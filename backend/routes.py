@@ -52,6 +52,8 @@ ROUTES: Dict[str, Route] = {r.code: r for r in (
     _r("off_topic.image_irrelevant", STATUS_OFF_TOPIC, "تصویر نامرتبط", uses_model=True),
     _r("off_topic.image_unreadable", STATUS_OFF_TOPIC, "تصویر ناخوانا", uses_model=True),
     _r("faq.direct", STATUS_FAQ),
+    _r("correction.direct", STATUS_FAQ, "اصلاح پاسخ کارشناس"),
+    _r("rule.direct", STATUS_FAQ, "پاسخ قاعدهٔ کارشناس"),
     _r("faq.announcement", STATUS_FAQ, "اطلاعیه هدفمند"),
     _r("faq.custom", STATUS_FAQ, "پاسخ آماده سفارشی"),
     _r("faq.auth_401", STATUS_FAQ, "خطای 401"),
@@ -59,6 +61,8 @@ ROUTES: Dict[str, Route] = {r.code: r for r in (
     _r("faq.low_confidence", STATUS_FAQ, "نیاز به جزئیات بیشتر"),
     _r("cache.hit", STATUS_CACHE),
     _r("model.answer", STATUS_MODEL, uses_model=True),
+    _r("model.clarify", STATUS_MODEL, "درخواست جزئیات", uses_model=True),
+    _r("correction.model", STATUS_MODEL, "اصلاح پاسخ کارشناس", uses_model=True),
     _r("model.error", STATUS_MODEL, "خطای سرویس", uses_model=True),
     _r("referral.model", STATUS_REFERRAL, uses_model=True),
     _r("referral.invalid_output", STATUS_REFERRAL, "خروجی نامعتبر مدل", uses_model=True),
@@ -100,10 +104,6 @@ def label(code: str, note: str = "") -> str:
     """متن نمایشی/ذخیره‌شده در ستون وضعیت: «دسته | برچسب | جزئیات» (بخش‌های خالی حذف می‌شوند). کد ناشناخته KeyError می‌دهد."""
     route = ROUTES[code]
     return " | ".join(p for p in (route.category, route.title_fa, note) if p)
-
-
-def category_of(code: str) -> str:
-    return ROUTES[code].category
 
 
 def tone_of(code: str) -> str:

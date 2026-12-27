@@ -21,6 +21,8 @@ def _detail(fn_name: str, ctx: Ctx, hit: bool, chat_active: bool) -> str:
     app = ctx.app
     if fn_name == "step_length" and hit:
         return f"{len(ctx.text)} از {app.s.max_user_message_length}"
+    if fn_name == "step_route_fix_faq" and (ctx.app.route_fixes.info(ctx.text) or {}).get("kind") == "faq":
+        return "اصلاح دستی: این پیام همیشه با پرسش متداول معین پاسخ داده می‌شود"
     if fn_name == "step_route_fix" and ctx.forced_model:
         return "اصلاح دستی: این پیام همیشه به مدل می‌رود؛ پاسخ آماده، FAQ مستقیم و حافظه کنار گذاشته می‌شوند"
     if fn_name == "step_off_topic" and chat_active:
@@ -109,7 +111,16 @@ def preview_route(app, text: str, chat_active: bool = False) -> Dict[str, Any]:
     result = {"route": route, "code": code, "faq": faq_question, "answer": answer, "faq_context": faq_context,
               "faq_match": faq_match, "steps": steps, "retrieval": retrieval, "if_active": "", **_summary(code, steps)}
     # گفتگوی فعال در پیش‌نمایش پیش‌فرض خاموش است؛ اگر نتیجه با آن فرق دارد، همین‌جا گفته شود
-    result["route_fix"] = app.route_fixes.model_forced(text)
+    fix = app.route_fixes.info(text)
+    result["route_fix"] = fix is not None
+    result["route_fix_kind"] = fix["kind"] if fix else None
+    fix_faq = None
+    if fix and fix["kind"] == "faq":
+        if "faq_id" in fix:
+            fix_faq = next(({"id": f["id"], "question": f["question"]} for f in app.store.faq_list() if f["id"] == fix["faq_id"]), None)
+        else:
+            fix_faq = next(({"id": None, "question": f["question"]} for f in app.knowledge.kb_faqs if f["question"].strip() == fix["question"]), None)
+    result["route_fix_faq"] = fix_faq
     if not chat_active and first is not None and first.route == "off_topic.irrelevant":
         active = preview_route(app, text, True)
         if active["code"] != code:  # فقط وقتی واقعاً فرق دارد نشان داده شود

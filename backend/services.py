@@ -64,24 +64,33 @@ def format_wait(seconds: float) -> str:
     return f"{math.ceil(hours / 24)} روز"
 
 
+RATE_STRIPES = 64  # قفل هر کاربر از میان این تعداد قفل انتخاب می‌شود: کاربران مختلف هم‌دیگر را معطل نمی‌کنند
+
+
 class RateLimiter:
     def __init__(self, store, settings):
         self.store = store
         self.limits: List[Tuple[int, int]] = parse_limits(settings.rate_limits)
         self.replies = ReplyBook(store)
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()  # فقط برای وضعیت مشترک کوتاه (حدها و هشدارها)، نه برای دسترسی به پایگاه داده
+        self._stripes = [threading.Lock() for _ in range(RATE_STRIPES)]
         self._warned: dict = {}
+
+    def _stripe(self, key: str) -> threading.Lock:
+        return self._stripes[hash(key) % RATE_STRIPES]
 
     def set_limits(self, limits: List[Tuple[int, int]]) -> None:
         with self._lock:
             self.limits = sorted(limits)
 
     def check(self, key: str) -> Tuple[Optional[str], bool]:
-        """(متن محدودیت یا None، آیا هشدار باید به کاربر برود). فقط پیام‌های پذیرفته‌شده شمرده می‌شوند."""
+        """(متن محدودیت یا None، آیا هشدار باید به کاربر برود). فقط پیام‌های پذیرفته‌شده شمرده می‌شوند.
+        قفل کاربر فقط روی همین کلید است؛ کاربران دیگر تا پایان خواندن/نوشتن این کاربر منتظر نمی‌مانند."""
         with self._lock:
             limits = list(self.limits)
-            if not limits:
-                return None, False
+        if not limits:
+            return None, False
+        with self._stripe(key):
             now = time.time()
             stamps = self.store.rate_stamps(key, now - limits[-1][0])
             worst = None  # (انتظار، پنجره، سقف)
@@ -96,23 +105,25 @@ class RateLimiter:
                 return None, False
             wait, window, limit = worst
             warn_key = f"{key}:{window}"
-            warn = now - self._warned.get(warn_key, float("-inf")) >= min(window, 900)
-            if warn:
-                self._warned[warn_key] = now
-            label = WINDOW_LABELS.get(window, f"در هر {window} ثانیه")
-            return self.replies.get("rate.limit", limit=limit, window=label, wait=format_wait(wait)), warn
+            with self._lock:
+                warn = now - self._warned.get(warn_key, float("-inf")) >= min(window, 900)
+                if warn:
+                    self._warned[warn_key] = now
+        label = WINDOW_LABELS.get(window, f"در هر {window} ثانیه")
+        return self.replies.get("rate.limit", limit=limit, window=label, wait=format_wait(wait)), warn
 
     def refund(self, key: str) -> None:
         """وقتی پیام به‌خاطر خطای سرویس جواب نگرفت، سهمیه‌اش برگردانده می‌شود."""
-        with self._lock:
+        with self._stripe(key):
             self.store.rate_refund(key)
 
     def sweep(self) -> None:
         with self._lock:
-            now = time.time()
-            if self.limits:
-                self.store.rate_purge(now - self.limits[-1][0])
-            self._warned = {k: t for k, t in self._warned.items() if now - t < 900}
+            limits = list(self.limits)
+            self._warned = {k: t for k, t in self._warned.items() if time.time() - t < 900}
+        now = time.time()
+        if limits:
+            self.store.rate_purge(now - limits[-1][0])
 
 # ═══ credentials — تشخیص جابه‌جایی یوزر/رمز هدر و بادی و پاسخ خودکار خطای 401 (بدون مدل)، بر پایه‌ی بلوک اطلاعات دسترسی عمومی.txt. ═══
 _KV_JSON_RE = re.compile(r"""(?<!\w)["']?([A-Za-z_]\w*)["']?\s*:\s*["']([^"'\n]*)["']""")
@@ -291,14 +302,14 @@ class Announcements:
         self.s = settings
 
     def active(self) -> List[dict]:
-        self.store.ann_purge_expired(time.time())
-        return self.store.ann_list()
+        # فقط خواندن: منقضی‌ها در همین کوئری کنار می‌روند و هر پیام کاربر نوشتنی اضافه روی پایگاه داده ندارد
+        return self.store.ann_active(time.time())
 
-    def add(self, text: str, keywords: list, hours: Optional[float]) -> dict:
-        return self.store.ann_add(text, keywords, time.time() + hours * 3600 if hours else None)
+    def add(self, text: str, keywords: list, hours: Optional[float], exclusive: bool = False) -> dict:
+        return self.store.ann_add(text, keywords, time.time() + hours * 3600 if hours else None, exclusive and not keywords)
 
-    def update(self, ann_id: int, text: str, keywords: list, hours: Optional[float]) -> Optional[dict]:
-        return self.store.ann_update(ann_id, text, keywords, time.time() + hours * 3600 if hours else None)
+    def update(self, ann_id: int, text: str, keywords: list, hours: Optional[float], exclusive: bool = False) -> Optional[dict]:
+        return self.store.ann_update(ann_id, text, keywords, time.time() + hours * 3600 if hours else None, exclusive and not keywords)
 
     def delete(self, ann_id: int) -> bool:
         return self.store.ann_delete(ann_id)
@@ -329,15 +340,20 @@ class Announcements:
         banner = self.banner()
         return f"{text}\n\n{banner}" if banner else text
 
+    def solo(self) -> List[str]:
+        """اطلاعیه‌های عمومیِ «فقط اطلاعیه»: هر پیامی که برسد، فقط همین متن‌ها فرستاده می‌شود و پاسخ دیگری داده نمی‌شود."""
+        return [a["text"] for a in self.active() if a.get("exclusive") and not a["keywords"]]
+
     def matching(self, text: str) -> List[str]:
         norm = normalize(text)
         return [a["text"] for a in self.active() if a["keywords"] and any(keyword_matches(k, norm) for k in a["keywords"])]
 
     def help_text(self) -> str:
         return (
-            "🛠 راهنمای دستورهای مدیر/اپراتور\n\n"
-            "✏️ پاسخ به کاربر ارجاع‌شده:\n#REPLY_<chatId> متن پاسخ\n\n"
+            "🛠 راهنمای دستورهای مدیر/کارشناس\n\n"
+            "✏️ پاسخ به کاربر ارجاع‌شده:\n#REPLY_<chatId> متن پاسخ\nیا روی اعلان همان کاربر ریپلای (Reply) کنید و متن یا فایل را بفرستید.\nحالت پشتیبان با ریپلای روی اعلان: 1 = روشن، 0 = خاموش\n\n"
             "📎 ارسال فایل به کاربر:\nفایل (سند یا عکس) را با کپشن #FILE_<chatId> بفرستید.\n\n"
+            "📄 فایل متنی به کاربر (از متنِ پیام ساخته می‌شود):\n#TXT_<chatId> نام‌فایل (اختیاری)\nمتن فایل از خط دوم\n← یک‌خطی هم: #TXT_<chatId> متن\n\n"
             "📢 اطلاعیه‌ها:\n"
             "#ANN [مدت] متن\n← عمومی؛ به انتهای هر پاسخ ربات اضافه می‌شود\n"
             "#ANNKEY [مدت] کلید۱،کلید۲ | متن\n← فقط وقتی پیام کاربر یکی از کلیدواژه‌ها را داشته باشد؛ بدون مدل و بدون ارجاع\n"
@@ -520,19 +536,6 @@ class BaleClient:
             raise BridgeError(f"[req {rid}] دانلود فایل از Bale ناموفق بود: {exc}") from exc
         return b"".join(chunks)
 
-    def user_avatar(self, user_id: Any) -> Optional[bytes]:
-        """عکس پروفایل کاربر در Bale را می‌گیرد؛ کوچک‌ترین اندازه‌ای که به ۱۶۰ پیکسل نزدیک است.
-        اگر کاربر عکسی نداشته باشد None برمی‌گرداند. خطاهای API یا دانلود به عهدهٔ فراخوان است."""
-        result = self.request("getUserProfilePhotos", {"user_id": user_id, "offset": 0, "limit": 1}).get("result") or {}
-        albums = result.get("photos") if isinstance(result, dict) else None
-        if not albums or not isinstance(albums[0], list):
-            return None
-        sizes = [p for p in albums[0] if isinstance(p, dict) and p.get("file_id")]
-        if not sizes:
-            return None
-        best = min(sizes, key=lambda p: abs(int(p.get("width") or 0) - 160))
-        return self.download_file(best["file_id"], max_bytes=512 * 1024)
-
     def send_typing(self, chat_id: Any) -> None:
         self.request("sendChatAction", {"chat_id": chat_id, "action": "typing"})
 
@@ -601,6 +604,31 @@ class LLMClient:
             raise BridgeError(f"مدل پاسخ متنی معتبری برنگرداند: {data}")
         return answer.strip(), (usage.get("prompt_tokens"), usage.get("completion_tokens"))
 
+    def models(self, api_key: Optional[str] = None) -> List[str]:
+        """فهرست شناسهٔ مدل‌های سرویس (GET {LLM_BASE_URL}/models)؛ با api_key می‌توان توکن دلخواه را آزمود."""
+        s = self.s
+        key = (api_key if api_key is not None else s.llm_api_key) or ""
+        if not key:
+            raise BridgeError("هیچ توکنی تنظیم نشده است.")
+        try:
+            response = self.session.get(
+                f"{s.llm_base_url}/models",
+                headers={"Authorization": f"Bearer {key}", "X-Request-ID": new_request_id()},
+                timeout=(s.connect_timeout, 20),
+            )
+        except requests.RequestException as exc:
+            raise BridgeError(f"ارتباط با سرویس مدل برقرار نشد: {exc}") from exc
+        if response.status_code in (401, 403):
+            raise BridgeError("توکن نامعتبر است یا اجازهٔ دسترسی ندارد.")
+        if response.status_code == 429:
+            raise BridgeError("سقف درخواست سرویس پر شده؛ کمی بعد دوباره امتحان کنید.")
+        data = _safe_json(response)
+        if response.status_code >= 400:
+            raise BridgeError(f"خطای سرویس مدل (HTTP {response.status_code}): {str(data)[:200]}")
+        items = data.get("data")
+        ids = {m["id"] for m in items if isinstance(m, dict) and isinstance(m.get("id"), str)} if isinstance(items, list) else set()
+        return sorted(ids)
+
     def credit(self) -> Dict[str, Any]:
         """باقیماندهٔ اعتبار حساب AvalAI (GET /user/v1/credit)؛ کلید همان LLM_API_KEY است."""
         s = self.s
@@ -636,6 +664,7 @@ class Delivery:
         self.bale = bale
         self.store = store
         self.s = settings
+        self.on_drop = None  # تابع اختیاری (item, attempts) هنگام حذف پیام پس از سقف تلاش
 
     def send_or_queue(self, chat_id, text: str, idem: Optional[str] = None, track_user: Optional[str] = None) -> bool:
         """پیام را می‌فرستد؛ از بخشی که شکست خورد به بعد در صف می‌گذارد.
@@ -675,6 +704,11 @@ class Delivery:
                 if attempts >= MAX_ATTEMPTS:
                     logger.error("پیام صف‌شده پس از %s تلاش حذف شد: %s", attempts, exc)
                     self.store.outbox_done(item["id"])
+                    if self.on_drop is not None:
+                        try:
+                            self.on_drop(item, attempts)
+                        except Exception:
+                            logger.exception("اطلاع‌رسانی حذف پیام صف‌شده شکست خورد")
                 else:
                     self.store.outbox_fail(item["id"], attempts, now + min(600, 15 * 2 ** min(attempts, 6)))
         return sent

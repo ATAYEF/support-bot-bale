@@ -10,7 +10,8 @@ import re
 import sqlite3
 import threading
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -136,7 +137,7 @@ def split_common(common: str, max_section_chars: int) -> Tuple[str, List[str]]:
     return "\n\n".join(keep), moved
 
 
-def split_service(service: int, body: str, max_chars: int) -> List[Passage]:
+def split_service(service: int, body: str, max_chars: int, heading_ratio: float = 0.4) -> List[Passage]:
     """یک بخش «# سرویس …» را به پاراگراف‌های حداکثر max_chars می‌شکند؛ تیتر سرویس و سربرگ جدول در ادامه‌ها تکرار می‌شود."""
     lines = body.split("\n")
     head = lines[0]
@@ -146,6 +147,7 @@ def split_service(service: int, body: str, max_chars: int) -> List[Passage]:
     cur_len = len(head)
     table_head: List[str] = []
     in_table = False
+    in_code = False  # داخل بلوک ``` : دستور و نمونه‌کد هرگز وسط بریده نمی‌شود و خط‌های «#» داخلش تیتر حساب نمی‌شوند
 
     def flush(next_is_table: bool) -> None:
         nonlocal cur, cur_len
@@ -156,14 +158,19 @@ def split_service(service: int, body: str, max_chars: int) -> List[Passage]:
         cur_len = sum(len(x) + 1 for x in cur)
 
     for line in lines[1:]:
-        is_table = line.lstrip().startswith("|")
+        splittable = not in_code  # برش فقط بیرون از بلوک کد مجاز است (خط ``` بازکننده هم بیرون حساب می‌شود)
+        if line.lstrip().startswith("```"):
+            in_code = not in_code
+        is_table = splittable and line.lstrip().startswith("|")
         if is_table and not in_table:
             in_table, table_head = True, [line]
         elif is_table and in_table and len(table_head) == 1 and set(line.replace("|", "").strip()) <= set("-: "):
             table_head.append(line)
-        elif not is_table:
+        elif not is_table and splittable:
             in_table, table_head = False, []
-        if line.startswith("#") and cur_len >= max_chars * 0.4:
+        if not splittable:
+            pass  # داخل نمونه‌کد: بدون برش، حتی اگر از سقف طول بگذرد
+        elif line.startswith("#") and cur_len >= max_chars * heading_ratio:
             flush(False)
         elif cur_len + len(line) + 1 > max_chars and len(cur) > 1:
             flush(is_table and len(table_head) == 2 and line not in table_head)
@@ -286,10 +293,10 @@ class Knowledge:
             if len(section) <= GENERAL_WHOLE_MAX:
                 self.kb_passages.append(Passage(GENERAL_SERVICE, section.split("\n", 1)[0].lstrip("# ").strip(), section, intro=False))
             else:
-                self.kb_passages.extend(split_service(GENERAL_SERVICE, section, self.s.passage_chars))
+                self.kb_passages.extend(split_service(GENERAL_SERVICE, section, self.s.passage_chars, self.s.chunk_heading_split_ratio))
         bounds = starts + [len(text)]
         for idx, (begin, end) in enumerate(zip(bounds, bounds[1:])):
-            self.kb_passages.extend(split_service(idx, text[begin:end].strip(), self.s.passage_chars))
+            self.kb_passages.extend(split_service(idx, text[begin:end].strip(), self.s.passage_chars, self.s.chunk_heading_split_ratio))
         self._index()
 
     def _index(self) -> None:
@@ -302,7 +309,8 @@ class Knowledge:
             Passage(-1, "پرسش متداول: " + (q if len(q) <= 60 else q[:57] + "…"), f"پرسش متداول: {q}\nپاسخ: {a}", False, boost_text=" ".join([q] + aliases))
             for q, a, aliases in self.admin_entries
         ]
-        allp = self.kb_passages + faq_passages
+        # نسخهٔ تازه از هر پاراگراف: خواننده‌ای که فهرست قبلی را در دست دارد (امتیازدهی بیرون از قفل) هیچ‌وقت نیمه‌به‌روز نمی‌بیند
+        allp = [replace(p) for p in self.kb_passages] + faq_passages
         boost_tf: Dict[str, Counter] = {}
         for p in allp:
             boost = p.boost_text or p.title
@@ -453,14 +461,18 @@ class Knowledge:
                                 break
         return terms
 
-    def _bm25(self, terms: List[str], p: Passage) -> float:
+    @staticmethod
+    def _bm25_with(terms: List[str], p: Passage, idf: Dict[str, float], avgdl: float) -> float:
         score = 0.0
-        norm = BM25_K1 * (1 - BM25_B + BM25_B * p.length / self.avgdl)
+        norm = BM25_K1 * (1 - BM25_B + BM25_B * p.length / avgdl)
         for t in terms:
             tf = p.tf.get(t, 0)
             if tf:
-                score += self.idf[t] * tf * (BM25_K1 + 1) / (tf + norm)
+                score += idf[t] * tf * (BM25_K1 + 1) / (tf + norm)
         return score
+
+    def _bm25(self, terms: List[str], p: Passage) -> float:
+        return self._bm25_with(terms, p, self.idf, self.avgdl)
 
     def attach_vectors(self, passages_ref: List[Passage], vectors: List[List[float]]) -> bool:
         """امبدینگ مستندات را فقط وقتی می‌پذیرد که همان فهرست پاراگراف‌های فعلی باشد (اگر وسط کار مستندات عوض شده، کنار گذاشته می‌شود)."""
@@ -470,10 +482,11 @@ class Knowledge:
             self.pvecs = vectors
             return True
 
-    def _vector_ranking(self, qvec: Optional[List[float]]) -> List[Tuple[float, Passage]]:
-        if not qvec or not self.pvecs or len(self.pvecs) != len(self.passages) or len(qvec) != len(self.pvecs[0]):
+    @staticmethod
+    def _vector_ranking(qvec: Optional[List[float]], passages: List[Passage], pvecs: List[List[float]]) -> List[Tuple[float, Passage]]:
+        if not qvec or not pvecs or len(pvecs) != len(passages) or len(qvec) != len(pvecs[0]):
             return []
-        ranked = [(cosine(qvec, v), p) for p, v in zip(self.passages, self.pvecs)]
+        ranked = [(cosine(qvec, v), p) for p, v in zip(passages, pvecs)]
         ranked.sort(key=lambda x: x[0], reverse=True)
         return ranked
 
@@ -486,70 +499,71 @@ class Knowledge:
               با آن، رتبه‌های BM25 و معنایی با RRF ادغام می‌شوند و سطح «متوسط» هم می‌تواند از معنا بیاید.
         """
         s = self.s
-        with self.lock:
+        with self.lock:  # فقط تصویری ثابت از ایندکس گرفته می‌شود؛ امتیازدهی سنگین بیرون از قفل انجام می‌شود
             if not s.chunking or not self.passages:
                 return Selection(None, "کل مستندات", level="full")
             terms = self._query_terms(text)
-            ranked = sorted(((self._bm25(terms, p), p) for p in self.passages), key=lambda x: x[0], reverse=True)
-            top = ranked[0][0]
-            vec_ranked = self._vector_ranking(qvec)
-            hybrid = bool(vec_ranked)
-            vtop = vec_ranked[0][0] if hybrid else 0.0
-            lexical_ok = bool(terms) and top >= s.chunk_min_score
-            semantic_ok = hybrid and vtop >= s.embed_low_sim
-            picked: List[Passage] = []
-            if not lexical_ok and not semantic_ok:
-                level = "low"
-            elif lexical_ok and top >= s.chunk_high_score:
-                level, k, cutoff = "high", s.chunk_top_k, s.chunk_rel_cutoff
-            else:
-                level, k, cutoff = "medium", s.chunk_top_k + 1, s.chunk_rel_cutoff * 0.75
-            semantic_extra = 0
-            if level != "low":
-                # بخش‌های BM25 و معرفی‌هایشان همان‌اند که قبلاً بود؛ امبدینگ فقط بخش «اضافه» می‌آورد و هیچ بخشی حذف نمی‌شود
-                picked = [p for sc, p in ranked[:k] if sc >= top * cutoff] if lexical_ok else []
-                bm_n = len(picked)
-                chosen = {id(p) for p in picked}
-                intros: List[Passage] = []
-                for p in picked:  # به ترتیب رتبه؛ حداکثر intro_max «معرفی سرویس» (آدرس و نام متدها)
-                    if len(intros) >= s.intro_max:
+            passages, idf, avgdl, pvecs = self.passages, self.idf, self.avgdl, self.pvecs
+        ranked = sorted(((self._bm25_with(terms, p, idf, avgdl), p) for p in passages), key=lambda x: x[0], reverse=True)
+        top = ranked[0][0]
+        vec_ranked = self._vector_ranking(qvec, passages, pvecs)
+        hybrid = bool(vec_ranked)
+        vtop = vec_ranked[0][0] if hybrid else 0.0
+        lexical_ok = bool(terms) and top >= s.chunk_min_score
+        semantic_ok = hybrid and vtop >= s.embed_low_sim
+        picked: List[Passage] = []
+        if not lexical_ok and not semantic_ok:
+            level = "low"
+        elif lexical_ok and top >= s.chunk_high_score:
+            level, k, cutoff = "high", s.chunk_top_k, s.chunk_rel_cutoff
+        else:
+            level, k, cutoff = "medium", s.chunk_top_k + 1, s.chunk_rel_cutoff * s.chunk_medium_factor
+        semantic_extra = 0
+        if level != "low":
+            # بخش‌های BM25 و معرفی‌هایشان همان‌اند که قبلاً بود؛ امبدینگ فقط بخش «اضافه» می‌آورد و هیچ بخشی حذف نمی‌شود
+            picked = [p for sc, p in ranked[:k] if sc >= top * cutoff] if lexical_ok else []
+            bm_n = len(picked)
+            chosen = {id(p) for p in picked}
+            intros: List[Passage] = []
+            for p in picked:  # به ترتیب رتبه؛ حداکثر intro_max «معرفی سرویس» (آدرس و نام متدها)
+                if len(intros) >= s.intro_max:
+                    break
+                if p.service < 0 or p.intro:
+                    continue
+                intro = next((q for q in passages if q.service == p.service and q.intro and id(q) not in chosen), None)
+                if intro is not None:
+                    intros.append(intro)
+                    chosen.add(id(intro))
+            picked = picked + intros
+            if hybrid:
+                vs = {id(p): sim for sim, p in vec_ranked}
+                fused = rrf_fuse([[p for sc, p in ranked if sc > 0], [p for _, p in vec_ranked]], s.rrf_k)
+                floor = max(s.embed_low_sim, vtop - s.embed_gap)
+                cap = max(s.embed_extra, k - bm_n)  # در حالت «فقط معنایی» همهٔ جای‌ها برای امبدینگ است
+                extra: List[Passage] = []
+                for p in fused:
+                    if len(extra) >= cap:
                         break
-                    if p.service < 0 or p.intro:
-                        continue
-                    intro = next((q for q in self.passages if q.service == p.service and q.intro and id(q) not in chosen), None)
-                    if intro is not None:
-                        intros.append(intro)
-                        chosen.add(id(intro))
-                picked = picked + intros
-                if hybrid:
-                    vs = {id(p): sim for sim, p in vec_ranked}
-                    fused = rrf_fuse([[p for sc, p in ranked if sc > 0], [p for _, p in vec_ranked]], s.rrf_k)
-                    floor = max(s.embed_low_sim, vtop - s.embed_gap)
-                    cap = max(s.embed_extra, k - bm_n)  # در حالت «فقط معنایی» همهٔ جای‌ها برای امبدینگ است
-                    extra: List[Passage] = []
-                    for p in fused:
-                        if len(extra) >= cap:
-                            break
-                        if id(p) not in chosen and vs[id(p)] >= floor:
-                            extra.append(p)
-                    picked = picked + extra
-                    semantic_extra = len(extra)
-                pos = {id(p): i for i, p in enumerate(self.passages)}
-                picked.sort(key=lambda p: pos[id(p)])
-            pieces = [self.common] + [p.text for p in picked]
-            if faq is not None and not any(faq[1] in piece for piece in pieces):
-                pieces.append(f"پرسش متداول: {faq[0]}\nپاسخ: {faq[1]}")
-            body = "\n\n".join(x for x in pieces if x)
-            if level == "low":
-                note = "اطمینان پایین: فقط بخش عمومی" + (" + پرسش متداول" if faq is not None else "")
-            else:
-                titles = "، ".join(dict.fromkeys(p.title for p in picked))
-                note = ("چانک: " if level == "high" else "چانک (اطمینان متوسط): ") + titles
-                if hybrid:
-                    note += " · معنایی"
-            if semantic_extra:
+                    if id(p) not in chosen and vs[id(p)] >= floor:
+                        extra.append(p)
+                picked = picked + extra
+                semantic_extra = len(extra)
+            pos = {id(p): i for i, p in enumerate(passages)}
+            picked.sort(key=lambda p: pos[id(p)])
+        pieces = [self.common] + [p.text for p in picked]
+        if faq is not None and not any(faq[1] in piece for piece in pieces):
+            pieces.append(f"پرسش متداول: {faq[0]}\nپاسخ: {faq[1]}")
+        body = "\n\n".join(x for x in pieces if x)
+        if level == "low":
+            note = "اطمینان پایین: فقط بخش عمومی" + (" + پرسش متداول" if faq is not None else "")
+        else:
+            titles = "، ".join(dict.fromkeys(p.title for p in picked))
+            note = ("چانک: " if level == "high" else "چانک (اطمینان متوسط): ") + titles
+            if hybrid:
                 note += " · معنایی"
-            return Selection(body, note, ranked, picked, level, semantic_extra)
+        if semantic_extra:
+            note += " · معنایی"
+        return Selection(body, note, ranked, picked, level, semantic_extra)
 
     def fallback_excerpt(self, sel: Optional[Selection], faq: Optional[tuple] = None, max_chars: int = 1500) -> str:
         """وقتی مدل در دسترس نیست: نزدیک‌ترین بخش مستندات (یا پاسخ FAQ نزدیک) برای نمایش مستقیم به کاربر؛ خالی یعنی چیزی مطمئن نیست."""
@@ -671,7 +685,7 @@ class Knowledge:
             faq_codes = _error_codes(faq[0])
             if msg_codes and faq_codes and not (msg_codes & faq_codes):
                 continue
-            f_sets = [set(stems(t)) for t in faq[2]]
+            f_sets = _stem_sets(frozenset(faq[2]))  # ریشهٔ واژه‌های FAQ یک‌بار محاسبه و نگه داشته می‌شود
             if not f_sets or not mt:
                 continue
             covered = sum(1 for ms in m_sets if any(ms & fs for fs in f_sets))
@@ -700,18 +714,23 @@ class Knowledge:
         return scores
 
     def match_faq(self, text: str) -> Tuple[Optional[str], Optional[tuple], Dict[str, float]]:
-        """(\"direct\"|\"context\"|None، FAQ، جزئیات). direct: پرسش به همان FAQ نزدیک است؛ context: تا حدی نزدیک."""
+        """(\"direct\"|\"context\"|None، FAQ، جزئیات). direct: پرسش به همان FAQ نزدیک است؛ context: تا حدی نزدیک.
+        ترتیب نامزدها با پوشش پیام است، پس چند نامزد بالا بررسی می‌شوند: FAQی که پوشش پیامش کمی کمتر ولی پوشش خودش
+        بالاست، با یک FAQ عمومی‌تر که اولی شده کنار گذاشته نمی‌شود. اول FAQ مستقیم، بعد FAQ تا حدی نزدیک."""
         ranked = self._ranked_faqs(text)
         if not ranked:
             return None, None, {}
-        (msg_cov, faq_cov), matched, best = ranked[0]
-        detail = {"message_coverage": round(msg_cov, 2), "faq_coverage": round(faq_cov, 2), "matched_words": matched}
+        def detail_of(msg_cov: float, faq_cov: float, matched: int) -> Dict[str, float]:
+            return {"message_coverage": round(msg_cov, 2), "faq_coverage": round(faq_cov, 2), "matched_words": matched}
         # پوشش خود FAQ و سازگاری کد خطا معیار اصلی‌اند؛ پوشش پیام فقط حداقل ربط را می‌سنجد (پیام بلند واژهٔ اضافه دارد)
-        if faq_cov >= 0.75 and matched >= 2 and msg_cov >= 0.15:
-            return "direct", best, detail
-        if faq_cov >= 0.5 and matched >= 2 and msg_cov >= 0.1:
-            return "context", best, detail
-        return None, None, detail
+        direct_min_cov = self.s.faq_direct_min_message_coverage
+        for mode, ok in (("direct", lambda mc, fc, m: fc >= 0.75 and m >= 2 and mc >= direct_min_cov),
+                         ("context", lambda mc, fc, m: fc >= 0.5 and m >= 2 and mc >= 0.1)):
+            for (msg_cov, faq_cov), matched, faq in ranked[:FAQ_CANDIDATES]:
+                if ok(msg_cov, faq_cov, matched):
+                    return mode, faq, detail_of(msg_cov, faq_cov, matched)
+        (msg_cov, faq_cov), matched, _best = ranked[0]
+        return None, None, detail_of(msg_cov, faq_cov, matched)
 
     def match_faqs_multi(self, text: str) -> Tuple[Optional[str], list, Dict[str, float]]:
         """اگر پرسش به دو FAQ متفاوت نزدیک باشد، هر دو با هم برگردانده می‌شوند (حداکثر دو تا)."""
@@ -724,11 +743,13 @@ class Knowledge:
         for (msg_cov, faq_cov), matched, faq in self._ranked_faqs(text)[1:]:
             if faq[0] == best[0] or faq[1] == best[1]:
                 continue
-            if faq_cov >= 0.75 and matched >= 2 and msg_cov >= 0.15:
+            if faq_cov >= 0.75 and matched >= 2 and msg_cov >= self.s.faq_direct_min_message_coverage:
                 picks.append(faq)
                 break
         return mode, picks, detail
 
+
+FAQ_CANDIDATES = 5  # چند نامزد بالای رتبه‌بندی FAQ برای تطبیق مستقیم یا تا حدی بررسی شوند
 
 _CRED_PAIR_RE = re.compile(
     r"\b(?:user|username|pass|password|pwd|srvpass|pub|otpcode|password_otpcode|passwordotpcode|internalservicepass|token|authorization|header-client)\w*\s*[:=]\s*\S+",
@@ -741,9 +762,16 @@ _CORE_TERM_RE = re.compile(
 _SENT_SPLIT_RE = re.compile(r"[\n.!؟?؛;]+")
 
 
-def _error_codes(text: str) -> set:
+@lru_cache(maxsize=4096)
+def _stem_sets(tokens: frozenset) -> tuple:
+    """مجموعهٔ ریشه‌های هر واژه (تابع خالص است و نتیجه‌اش برای همان واژه‌ها ثابت؛ پس کش امن است)."""
+    return tuple(frozenset(stems(t)) for t in tokens)
+
+
+@lru_cache(maxsize=4096)
+def _error_codes(text: str) -> frozenset:
     """کدهای سه یا چهاررقمی (مثل 401، 9999) با ارقام لاتین و فارسی."""
-    return set(re.findall(r"(?<!\d)\d{3,4}(?!\d)", (text or "").translate(_DIGIT_MAP)))
+    return frozenset(re.findall(r"(?<!\d)\d{3,4}(?!\d)", (text or "").translate(_DIGIT_MAP)))
 
 
 def understand_query(text: str) -> str:

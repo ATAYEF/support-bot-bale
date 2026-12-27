@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import csv
+import functools
 import json
 import logging
 import re
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from .routes import ROUTES, STATUS_REFERRAL, label, route_from_status
 
@@ -28,7 +30,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS history(
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, message_id TEXT, user_id TEXT, user_name TEXT,
   username TEXT, question TEXT, answer TEXT, referral INTEGER NOT NULL DEFAULT 0, status TEXT,
-  tok_in INTEGER, tok_out INTEGER, route TEXT);
+  tok_in INTEGER, tok_out INTEGER, route TEXT, media_file_id TEXT);
 CREATE INDEX IF NOT EXISTS ix_history_ts ON history(ts);
 CREATE INDEX IF NOT EXISTS ix_history_user ON history(user_id, id);
 CREATE INDEX IF NOT EXISTS ix_history_status ON history(status);
@@ -63,6 +65,7 @@ CREATE TABLE IF NOT EXISTS irrelevant(
 CREATE TABLE IF NOT EXISTS outbox(
   id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, text TEXT NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0, next_try REAL NOT NULL, created REAL NOT NULL, idem TEXT);
+CREATE INDEX IF NOT EXISTS ix_outbox_due ON outbox(next_try, id);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS eval_cases(
   id INTEGER PRIMARY KEY AUTOINCREMENT, q TEXT NOT NULL UNIQUE, routes TEXT NOT NULL, not_routes TEXT NOT NULL DEFAULT '[]',
@@ -77,6 +80,15 @@ CREATE INDEX IF NOT EXISTS answer_memory_ts ON answer_memory(ts);
 CREATE TABLE IF NOT EXISTS satisfaction(chat_id TEXT PRIMARY KEY, rating INTEGER NOT NULL, ts REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS chat_notes(chat_id TEXT PRIMARY KEY, note TEXT NOT NULL, updated REAL NOT NULL);
 """
+
+
+def _atomic(fn):
+    """عملیات چندمرحله‌ای را یک‌جا انجام می‌دهد: ابتدا قفل نخ (تا ترتیب قفل‌ها ثابت بماند)، سپس تراکنش پایگاه داده."""
+    @functools.wraps(fn)
+    def wrapper(self, *args, **kwargs):
+        with self._tlock, self.transaction():
+            return fn(self, *args, **kwargs)
+    return wrapper
 
 
 def _json_list(raw: Any) -> list:
@@ -111,11 +123,24 @@ class Store:
         self._tlock = threading.RLock()
         self.conn().executescript(SCHEMA)
         self._migrate_outbox()
+        self._migrate_suggestions_and_memory()
         self._migrate_referrals()
         self.normalize_statuses()
         self._migrate_history_route()
         self._migrate_history_answered()
         self._migrate_notice_text()
+        self._migrate_announcement_exclusive()
+        self._migrate_history_media()
+
+    def _migrate_suggestions_and_memory(self) -> None:
+        """گروه پیشنهادهای مشابه (suggestions.group_id) و بردار پرسش در حافظهٔ پاسخ (answer_memory.vec) را به نسخه‌های قدیمی اضافه می‌کند."""
+        cols = {r["name"] for r in self._all("PRAGMA table_info(suggestions)")}
+        if "group_id" not in cols:
+            self._run("ALTER TABLE suggestions ADD COLUMN group_id INTEGER")
+        self._run("CREATE INDEX IF NOT EXISTS ix_suggestions_status ON suggestions(status, id)")
+        cols = {r["name"] for r in self._all("PRAGMA table_info(answer_memory)")}
+        if "vec" not in cols:
+            self._run("ALTER TABLE answer_memory ADD COLUMN vec TEXT")
 
     def _migrate_outbox(self) -> None:
         """ستون idem (کلید یکتایی ارسال) را به صف‌های نسخهٔ قدیمی اضافه می‌کند؛ ارسال تکراری با همان کلید نادیده گرفته می‌شود."""
@@ -183,6 +208,16 @@ class Store:
         )
         return cur.rowcount > 0
 
+    def satisfaction_stats(self, since_ts: float) -> dict:
+        """آمار امتیازهای /rate از زمان since_ts؛ dist فهرست ۵ تایی تعداد امتیاز ۱ تا ۵ است."""
+        dist = [0, 0, 0, 0, 0]
+        for r in self._all("SELECT rating, COUNT(*) AS n FROM satisfaction WHERE ts>=? GROUP BY rating", (since_ts,)):
+            if 1 <= r["rating"] <= 5:
+                dist[r["rating"] - 1] = r["n"]
+        total = sum(dist)
+        average = round(sum((i + 1) * n for i, n in enumerate(dist)) / total, 2) if total else None
+        return {"total": total, "average": average, "dist": dist}
+
     def satisfaction_get(self, chat_id: Any) -> Optional[dict]:
         rows = self._all("SELECT * FROM satisfaction WHERE chat_id=?", (str(chat_id),))
         return dict(rows[0]) if rows else None
@@ -225,6 +260,12 @@ class Store:
         if "answered_by" not in cols:
             self._run("ALTER TABLE history ADD COLUMN answered_by TEXT")
 
+    def _migrate_announcement_exclusive(self) -> None:
+        """ستون «فقط اطلاعیه» (حالت انحصاری) برای اطلاعیه‌های عمومی؛ نصب‌های قبلی بدون تغییر، مقدار پیش‌فرض ۰ می‌گیرند."""
+        cols = {r["name"] for r in self._all("PRAGMA table_info(announcements)")}
+        if "exclusive" not in cols:
+            self._run("ALTER TABLE announcements ADD COLUMN exclusive INTEGER NOT NULL DEFAULT 0")
+
     def _migrate_notice_text(self) -> None:
         """ستون text (متن اصلی ارجاع) به جدول پیام‌های ارجاع؛ بی‌خطر برای اجرای چندباره."""
         cols = {r["name"] for r in self._all("PRAGMA table_info(referral_notices)")}
@@ -246,10 +287,14 @@ class Store:
 
     def referral_mark_answered(self, user_id: str, answered_by: str) -> int:
         """ردیف‌های ارجاعِ بازِ این کاربر را «پاسخ داده شده» می‌کند و نام پاسخ‌دهنده را ثبت می‌کند."""
+        from .routes import STATUS_REFERRAL, codes_for_category  # import محلی: جلوگیری از وابستگی چرخشی
+        codes = codes_for_category(STATUS_REFERRAL)
+        marks = ",".join("?" * len(codes))
+        # تشخیص با کد پایدار مسیر؛ فقط ردیف‌های قدیمیِ بدون کد از متن فارسی وضعیت شناخته می‌شوند
         return self._run(
             "UPDATE history SET status='پاسخ داده شده', answered_by=? WHERE user_id=? AND referral=1"
-            " AND (status LIKE 'ارجاع به کارشناس%' OR status LIKE 'در انتظار کارشناس%')",
-            (answered_by, str(user_id)),
+            f" AND (route IN ({marks}) OR ((route IS NULL OR route='') AND status LIKE 'ارجاع به کارشناس%'))",
+            (answered_by, str(user_id), *codes),
         ).rowcount
 
     def _migrate_history_route(self) -> int:
@@ -284,13 +329,63 @@ class Store:
             self._local.conn = c
         return c
 
+    # ── تراکنش: چند نوشتهٔ مرتبط یا همه کامیت می‌شوند یا هیچ‌کدام ──
+    def _in_tx(self) -> bool:
+        return getattr(self._local, "tx_depth", 0) > 0
+
+    def _begin(self, conn: sqlite3.Connection) -> None:
+        """قفل نوشتن را از اول می‌گیرد (BEGIN IMMEDIATE)؛ اگر قفل مشغول باشد، فقط همین شروع تکرار می‌شود."""
+        if conn.in_transaction:
+            return
+        for attempt in range(1, WRITE_LOCK_ATTEMPTS + 1):
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                return
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc).lower() or attempt == WRITE_LOCK_ATTEMPTS:
+                    raise
+                time.sleep(0.5 * attempt)
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """بلوک را در یک تراکنش اجرا می‌کند: کامیت فقط در پایان بلوک بیرونی، و در خطا rollback.
+        بلوک‌های تودرتو به همان تراکنش می‌پیوندند."""
+        if self._in_tx():
+            self._local.tx_depth += 1
+            try:
+                yield
+            finally:
+                self._local.tx_depth -= 1
+            return
+        mem_lock = self._mem_lock if self._shared is not None else None
+        if mem_lock is not None:
+            mem_lock.acquire()
+        try:
+            conn = self._shared if self._shared is not None else self.conn()
+            self._begin(conn)
+            self._local.tx_depth = 1
+            try:
+                yield
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+            finally:
+                self._local.tx_depth = 0
+        finally:
+            if mem_lock is not None:
+                mem_lock.release()
+
     def _run(self, sql: str, args: tuple = ()) -> sqlite3.Cursor:
         if self._shared is not None:
             with self._mem_lock:
                 cur = self._shared.execute(sql, args)
-                self._shared.commit()
+                if not self._in_tx():
+                    self._shared.commit()
                 return cur
         c = self.conn()
+        if self._in_tx():  # بخشی از تراکنش جاری: کامیت و تلاش مجدد در سطح تراکنش بیرونی انجام می‌شود
+            return c.execute(sql, args)
         for attempt in range(1, WRITE_LOCK_ATTEMPTS + 1):
             try:
                 cur = c.execute(sql, args)
@@ -348,10 +443,18 @@ class Store:
         row = self._one("SELECT value FROM meta WHERE key=?", (key,))
         return row["value"] if row else default
 
+    def meta_keys_with_prefix(self, prefix: str) -> List[Tuple[str, str]]:
+        """(کلید، مقدار) همهٔ ردیف‌های meta با پیشوند داده‌شده؛ برای پاک‌سازی کش‌ها."""
+        return [(r["key"], r["value"]) for r in self._all("SELECT key, value FROM meta WHERE key LIKE ?", (prefix + "%",))]
+
+    def meta_delete(self, key: str) -> None:
+        self._run("DELETE FROM meta WHERE key = ?", (key,))
+
     def meta_set(self, key: str, value: Any) -> None:
         self._run("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, str(value)))
 
     # ── لاگ گفتگو ──
+    @_atomic
     def history_purge(self, before_iso: str, archive_path: Optional[str] = None) -> int:
         """ردیف‌های قدیمی‌تر از before_iso را حذف می‌کند؛ اگر archive_path داده شود، پیش از حذف به CSV اضافه می‌شوند."""
         rows = self._all("SELECT * FROM history WHERE ts<? ORDER BY id", (before_iso,))
@@ -374,15 +477,24 @@ class Store:
         route = row.get("route") or route_from_status(row.get("status", ""))
         status = row.get("status") or (label(route) if route in ROUTES else "")
         self._run(
-            "INSERT INTO history(ts,message_id,user_id,user_name,username,question,answer,referral,status,tok_in,tok_out,route)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO history(ts,message_id,user_id,user_name,username,question,answer,referral,status,tok_in,tok_out,route,media_file_id)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 row.get("ts") or datetime.now().isoformat(timespec="seconds"), str(row.get("message_id", "")),
                 str(row.get("user_id", "")), row.get("user_name", ""), row.get("username", ""),
                 row.get("question", ""), row.get("answer", ""), 1 if row.get("referral") else 0,
-                status, row.get("tok_in"), row.get("tok_out"), route,
+                status, row.get("tok_in"), row.get("tok_out"), route, row.get("media_file_id", ""),
             ),
         )
+
+    def _migrate_history_media(self) -> None:
+        cols = {r["name"] for r in self._all("PRAGMA table_info(history)")}
+        if "media_file_id" not in cols:
+            self._run("ALTER TABLE history ADD COLUMN media_file_id TEXT")
+
+    def history_media(self, chat_id: str, history_id: int) -> Optional[dict]:
+        row = self._one("SELECT id, media_file_id FROM history WHERE id=? AND user_id=?", (int(history_id), str(chat_id)))
+        return dict(row) if row and row["media_file_id"] else None
 
     @staticmethod
     def _log_where(filters: Dict[str, str], alias: str = "") -> Tuple[str, list]:
@@ -417,8 +529,11 @@ class Store:
         )
         return [dict(r) for r in rows], total
 
-    def export_history(self, filters: Dict[str, str], limit: int = 100000) -> List[dict]:
+    def export_history(self, filters: Dict[str, str], limit: int = 100000, support_only: bool = False) -> List[dict]:
         clause, args = self._log_where(filters)
+        if support_only:
+            extra = "user_id IN (SELECT chat_id FROM support_users)"
+            clause = (clause + " AND " + extra) if clause else " WHERE " + extra
         rows = self._all("SELECT * FROM history" + clause + " ORDER BY id DESC LIMIT ?", tuple(args) + (limit,))
         return [dict(r) for r in rows]
 
@@ -578,29 +693,35 @@ class Store:
     # ── اطلاعیه‌ها ──
     @staticmethod
     def _ann(row: sqlite3.Row) -> dict:
-        return {"id": row["id"], "text": row["text"], "keywords": _json_list(row["keywords"]), "expires": row["expires"]}
+        return {"id": row["id"], "text": row["text"], "keywords": _json_list(row["keywords"]), "expires": row["expires"], "exclusive": bool(row["exclusive"])}
 
     def ann_list(self) -> List[dict]:
         return [self._ann(r) for r in self._all("SELECT * FROM announcements ORDER BY id")]
 
-    def ann_add(self, text: str, keywords: list, expires: Optional[float]) -> dict:
+    def ann_add(self, text: str, keywords: list, expires: Optional[float], exclusive: bool = False) -> dict:
         cur = self._run(
-            "INSERT INTO announcements(text,keywords,expires) VALUES(?,?,?)", (text, json.dumps(keywords, ensure_ascii=False), expires)
+            "INSERT INTO announcements(text,keywords,expires,exclusive) VALUES(?,?,?,?)",
+            (text, json.dumps(keywords, ensure_ascii=False), expires, 1 if exclusive else 0),
         )
-        return {"id": cur.lastrowid, "text": text, "keywords": list(keywords), "expires": expires}
+        return {"id": cur.lastrowid, "text": text, "keywords": list(keywords), "expires": expires, "exclusive": bool(exclusive)}
 
-    def ann_update(self, ann_id: int, text: str, keywords: list, expires: Optional[float]) -> Optional[dict]:
+    def ann_update(self, ann_id: int, text: str, keywords: list, expires: Optional[float], exclusive: bool = False) -> Optional[dict]:
         cur = self._run(
-            "UPDATE announcements SET text=?, keywords=?, expires=? WHERE id=?",
-            (text, json.dumps(keywords, ensure_ascii=False), expires, ann_id),
+            "UPDATE announcements SET text=?, keywords=?, expires=?, exclusive=? WHERE id=?",
+            (text, json.dumps(keywords, ensure_ascii=False), expires, 1 if exclusive else 0, ann_id),
         )
-        return {"id": ann_id, "text": text, "keywords": list(keywords), "expires": expires} if cur.rowcount else None
+        return {"id": ann_id, "text": text, "keywords": list(keywords), "expires": expires, "exclusive": bool(exclusive)} if cur.rowcount else None
 
     def ann_delete(self, ann_id: int) -> bool:
         return self._run("DELETE FROM announcements WHERE id=?", (ann_id,)).rowcount > 0
 
     def ann_clear(self) -> int:
         return self._run("DELETE FROM announcements").rowcount
+
+    def ann_active(self, now: float) -> List[dict]:
+        """اطلاعیه‌های فعال در لحظهٔ now. منقضی‌ها فقط در خواندن کنار می‌روند؛ حذف فیزیکی با نگه‌داری دوره‌ای انجام می‌شود."""
+        return [self._ann(r) for r in self._all(
+            "SELECT * FROM announcements WHERE expires IS NULL OR expires>? ORDER BY id", (now,))]
 
     def ann_purge_expired(self, now: float) -> int:
         return self._run("DELETE FROM announcements WHERE expires IS NOT NULL AND expires<=?", (now,)).rowcount
@@ -647,6 +768,7 @@ class Store:
         row = self._one("SELECT * FROM tickets WHERE id=?", (tid,))
         return self._ticket(row) if row else None
 
+    @_atomic
     def ticket_notify(self, chat_id: str, user_name: str, username: str, question: str, analysis: str) -> Tuple[dict, bool]:
         """پیام ارجاعی کاربر را ثبت می‌کند: اگر ارجاع باز دارد به همان اضافه می‌شود، وگرنه ارجاع تازه. (ارجاع، پیگیری‌بودن)"""
         with self._tlock:
@@ -666,6 +788,7 @@ class Store:
             ).lastrowid
             return self.ticket_get(tid), False
 
+    @_atomic
     def ticket_resolve(self, tid: int, status: str, text: str = "", via: str = "panel") -> Optional[dict]:
         """ارجاع باز را می‌بندد: answered (با پاسخ) یا dismissed (بدون پاسخ). اگر دیگر باز نباشد None."""
         with self._tlock:
@@ -682,6 +805,7 @@ class Store:
             )
             return self.ticket_get(tid)
 
+    @_atomic
     def ticket_archive_answer(self, chat_id: str, text: str, via: str) -> Tuple[dict, Optional[dict]]:
         """پاسخ کارشناس به یک کاربر: ارجاع بازش بسته می‌شود؛ اگر ارجاع بازی نبود یک مورد آرشیوی ساخته می‌شود.
         (ارجاع آرشیوشده، پرسش آخر کاربر یا None)"""
@@ -698,6 +822,7 @@ class Store:
             ).lastrowid
             return self.ticket_get(tid), None
 
+    @_atomic
     def ticket_reopen(self, tid: int) -> Optional[dict]:
         with self._tlock:
             row = self._one("SELECT * FROM tickets WHERE id=? AND status<>'open'", (tid,))
@@ -775,8 +900,12 @@ class Store:
         self._run("DROP TABLE referrals")
 
     # ── پرسش‌های پیشنهادی از پاسخ کارشناس ──
-    def suggestion_add(self, question: str, answer: str) -> int:
-        return self._run("INSERT INTO suggestions(ts,question,answer) VALUES(?,?,?)", (time.time(), question, answer)).lastrowid
+    def suggestion_add(self, question: str, answer: str, group_id: Optional[int] = None) -> int:
+        return self._run("INSERT INTO suggestions(ts,question,answer,group_id) VALUES(?,?,?,?)",
+                         (time.time(), question, answer, group_id)).lastrowid
+
+    def suggestion_set_group(self, sid: int, group_id: int) -> None:
+        self._run("UPDATE suggestions SET group_id=? WHERE id=?", (group_id, sid))
 
     def suggestion_list(self, status: str = "pending") -> List[dict]:
         return [dict(r) for r in self._all("SELECT * FROM suggestions WHERE status=? ORDER BY id DESC", (status,))]
@@ -907,10 +1036,13 @@ class Store:
         )
         return [r["user_id"] for r in rows]
 
-    def users_query(self, filters: Dict[str, str], exclude: str, limit: int, offset: int) -> Tuple[List[dict], int, int]:
+    def users_query(self, filters: Dict[str, str], exclude: str, limit: int, offset: int, support_only: bool = False) -> Tuple[List[dict], int, int]:
         """فهرست گفتگوها/کاربران، گروه‌بندی‌شده بر اساس user_id و مرتب بر پایهٔ آخرین پیام.
         filters همان دیکشنری فیلترهای صفحهٔ لاگ (q, status, date_from, date_to) است و روی پیام‌های هر
-        کاربر اعمال می‌شود. خروجی سوم، تعداد کل پیام‌های مطابق فیلتر (بدون گروه‌بندی) برای نمایش در نوار بالای فهرست است."""
+        کاربر اعمال می‌شود. خروجی سوم، تعداد کل پیام‌های مطابق فیلتر (بدون گروه‌بندی) برای نمایش در نوار بالای فهرست است.
+        escalated فقط وقتی ۱ است که آخرین پیامِ دارای پرچم ارجاع (referral=1) جدیدتر از آخرین پاسخ
+        کارشناس (expert_reply/expert_file) باشد؛ یعنی نشان نارنجی با پاسخ اپراتور خاموش می‌شود و
+        مثل گذشته تا همیشه روشن نمی‌ماند."""
         excl_sql, excl_args = _not_in("h.user_id", exclude)
         base_clause, base_args = self._log_where(filters, "h")
         where = "COALESCE(h.question,'')<>'' AND COALESCE(h.user_id,'')<>'' AND " + excl_sql
@@ -918,20 +1050,29 @@ class Store:
         if base_clause:
             where += " AND " + base_clause[len(" WHERE "):]
             args += base_args
-        total_users = self._one(f"SELECT COUNT(DISTINCT h.user_id) AS n FROM history h WHERE {where}", tuple(args))["n"]
-        total_messages = self._one(f"SELECT COUNT(*) AS n FROM history h WHERE {where}", tuple(args))["n"]
+        if support_only:  # فقط کاربرانی که الان در «حالت پشتیبان» هستند (منتظر کارشناس/اپراتور)
+            where += " AND h.user_id IN (SELECT chat_id FROM support_users)"
+        totals = self._one(f"SELECT COUNT(DISTINCT h.user_id) AS users, COUNT(*) AS messages FROM history h WHERE {where}", tuple(args))
+        total_users, total_messages = int(totals["users"]), int(totals["messages"])
         n_clause, n_args = self._log_where(filters, "n")
         n_scope = (" AND " + n_clause[len(" WHERE "):]) if n_clause else ""
+        # ابتدا فقط کاربران همین صفحه انتخاب و مرتب می‌شوند؛ زیرپرس‌های «آخرین …» و ارجاع فقط برای همان چند ردیف اجرا می‌شوند
+        # (پیش از این برای همهٔ کاربران فیلترشده اجرا می‌شد و صفحه‌بندی هزینه را کم نمی‌کرد)
         rows = self._all(
-            "SELECT h.user_id AS chat_id,"
-            " (SELECT n.user_name FROM history n WHERE n.user_id=h.user_id AND COALESCE(n.user_name,'')<>'' ORDER BY n.id DESC LIMIT 1) AS user_name,"
-            " (SELECT n.username FROM history n WHERE n.user_id=h.user_id AND COALESCE(n.username,'')<>'' ORDER BY n.id DESC LIMIT 1) AS username,"
-            " COUNT(*) AS conversations,"
-            " COALESCE(SUM(h.tok_in),0)+COALESCE(SUM(h.tok_out),0) AS tokens, MAX(h.ts) AS last_ts,"
-            " MAX(CASE WHEN h.route LIKE 'referral.%' THEN 1 ELSE 0 END) AS escalated,"
-            f" (SELECT n.question FROM history n WHERE n.user_id=h.user_id{n_scope} ORDER BY n.id DESC LIMIT 1) AS last_question,"
-            f" (SELECT n.answer FROM history n WHERE n.user_id=h.user_id{n_scope} ORDER BY n.id DESC LIMIT 1) AS last_answer"
-            f" FROM history h WHERE {where} GROUP BY h.user_id ORDER BY last_ts DESC LIMIT ? OFFSET ?",
+            "SELECT g.chat_id, g.conversations, g.tokens, g.last_ts,"
+            " (SELECT n.user_name FROM history n WHERE n.user_id=g.chat_id AND COALESCE(n.user_name,'')<>'' ORDER BY n.id DESC LIMIT 1) AS user_name,"
+            " (SELECT n.username FROM history n WHERE n.user_id=g.chat_id AND COALESCE(n.username,'')<>'' ORDER BY n.id DESC LIMIT 1) AS username,"
+            # escalated باید مستقل از فیلترهای پایه (question<>'' و بازهٔ تاریخ) محاسبه شود؛ پاسخ کارشناس row بدون question است.
+            # ملاک تازگی id است: آخرین پیامِ دارای پرچم ارجاع بعد از آخرین پاسخ کارشناس باشد → ارجاع باز است.
+            " CASE WHEN COALESCE((SELECT MAX(n.id) FROM history n WHERE n.user_id=g.chat_id AND n.referral=1),0)"
+            " > COALESCE((SELECT MAX(n.id) FROM history n WHERE n.user_id=g.chat_id AND n.route IN ('referral.expert_reply','referral.expert_file')),0)"
+            " THEN 1 ELSE 0 END AS escalated,"
+            f" (SELECT n.question FROM history n WHERE n.user_id=g.chat_id{n_scope} ORDER BY n.id DESC LIMIT 1) AS last_question,"
+            f" (SELECT n.answer FROM history n WHERE n.user_id=g.chat_id{n_scope} ORDER BY n.id DESC LIMIT 1) AS last_answer"
+            " FROM (SELECT h.user_id AS chat_id, COUNT(*) AS conversations,"
+            " COALESCE(SUM(h.tok_in),0)+COALESCE(SUM(h.tok_out),0) AS tokens, MAX(h.ts) AS last_ts"
+            f" FROM history h WHERE {where} GROUP BY h.user_id ORDER BY last_ts DESC LIMIT ? OFFSET ?) g"
+            " ORDER BY g.last_ts DESC",
             tuple(n_args) + tuple(n_args) + tuple(args) + (limit, offset),
         )
         return [dict(r) for r in rows], total_users, total_messages
@@ -941,10 +1082,10 @@ class Store:
         row = self._one("SELECT ts, q, raw FROM answer_memory WHERE key=?", (key,))
         return dict(row) if row else None
 
-    def am_put(self, entry_id: str, key: str, ts: float, q: str, raw: str, keep: int) -> None:
-        self._run("INSERT INTO answer_memory(id,key,ts,q,raw) VALUES(?,?,?,?,?) "
-                  "ON CONFLICT(key) DO UPDATE SET id=excluded.id, ts=excluded.ts, q=excluded.q, raw=excluded.raw",
-                  (entry_id, key, ts, q, raw))
+    def am_put(self, entry_id: str, key: str, ts: float, q: str, raw: str, keep: int, vec: Optional[str] = None) -> None:
+        self._run("INSERT INTO answer_memory(id,key,ts,q,raw,vec) VALUES(?,?,?,?,?,?) "
+                  "ON CONFLICT(key) DO UPDATE SET id=excluded.id, ts=excluded.ts, q=excluded.q, raw=excluded.raw, vec=excluded.vec",
+                  (entry_id, key, ts, q, raw, vec))
         keep = max(1, keep)
         n = self._one("SELECT COUNT(*) AS n FROM answer_memory")["n"]
         if n > keep:  # سقف تعداد: قدیمی‌ترین‌ها حذف می‌شوند
@@ -981,6 +1122,11 @@ class Store:
         rows = self._all(f"SELECT id, key, ts, q, raw FROM answer_memory WHERE {w} ORDER BY ts DESC LIMIT ? OFFSET ?",
                          tuple(args) + (limit, offset))
         return [dict(r) for r in rows], total
+
+    def am_recent_vectors(self, min_ts: float, limit: int) -> List[dict]:
+        """جدیدترین پاسخ‌های معتبر که بردار پرسششان ذخیره شده است (برای حافظهٔ معنایی؛ سقف تعداد تا هزینهٔ مقایسه محدود بماند)."""
+        return [dict(r) for r in self._all(
+            "SELECT key, raw, vec FROM answer_memory WHERE ts >= ? AND vec IS NOT NULL ORDER BY ts DESC LIMIT ?", (min_ts, limit))]
 
     def am_rows(self, min_ts: float) -> List[dict]:
         return [dict(r) for r in self._all("SELECT id, key, ts, q, raw FROM answer_memory WHERE ts >= ? ORDER BY ts DESC", (min_ts,))]

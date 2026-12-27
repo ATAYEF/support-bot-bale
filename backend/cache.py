@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import re
@@ -19,7 +20,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 
-from .util import CACHE_DROP_WORDS, WORD_RE, normalize
+from .embeddings import cosine
+from .util import CACHE_DROP_WORDS, CACHE_KEEP_SHORT_WORDS, COLLOQUIAL_SYNONYMS, WORD_RE, light_stem, normalize
 
 logger = logging.getLogger("support-bot.cache")
 
@@ -58,16 +60,6 @@ def _render_mirror(rows: List[Dict[str, Any]], ttl: int) -> str:
             "",
         ]
     return "\n".join(out) + "\n"
-
-
-def _light_stem(tok: str) -> str:
-    """ریشه‌یابی سبک فقط برای کلید حافظه: «خطای/خطاها/خطاهای» ← «خطا»؛ کلمه‌های لاتین دست‌نخورده می‌مانند."""
-    if tok.isascii():
-        return tok
-    for suf in ("های", "ها", "ی"):
-        if tok.endswith(suf) and len(tok) - len(suf) >= 3:
-            return tok[: -len(suf)]
-    return tok
 
 
 class AnswerCache:
@@ -164,9 +156,13 @@ class AnswerCache:
     def tokens(text: str) -> List[str]:
         out = set()
         for tok in WORD_RE.findall(normalize(text)):
-            if tok in CACHE_DROP_WORDS or (len(tok) < 3 and not tok.isdigit()):
+            tok = COLLOQUIAL_SYNONYMS.get(tok, tok)  # «بگیرم» و «دریافت» یک کار را می‌گویند؛ یک کلید بگیرند
+            if tok in CACHE_DROP_WORDS:
                 continue
-            out.add(_light_stem(tok))
+            # توکن کوتاه معمولاً نویز است، اما عدد، واژهٔ لاتین (ID، IP، v1) و نفی کوتاه («نه»، «بی») معنا دارند و در کلید می‌مانند
+            if len(tok) < 3 and not (tok.isdigit() or tok.isascii() or tok in CACHE_KEEP_SHORT_WORDS):
+                continue
+            out.add(light_stem(tok))
         return sorted(out)
 
     @classmethod
@@ -190,12 +186,34 @@ class AnswerCache:
             return row["raw"]
         return None
 
-    def put(self, text: str, raw: str, chat: Optional[str] = None) -> None:
+    def semantic_get(self, qvec: Optional[List[float]], chat: Optional[str] = None, threshold: float = 0.92, scan: int = 300) -> Optional[str]:
+        """پاسخ پرسشی هم‌معنا (شباهت کسینوسی ≥ آستانه) در همان دامنه: کاربر (chat) یا سراسری (None).
+        فقط scan ورودی جدید را مقایسه می‌کند تا هزینهٔ هر پیام محدود بماند؛ بردار پرسش‌ها از پیش ذخیره شده است."""
+        if not qvec:
+            return None
+        prefix = f"u:{chat}|" if chat is not None else "g|"
+        best, best_raw = 0.0, None
+        for row in self.store.am_recent_vectors(time.time() - self.ttl, scan):
+            if not row["key"].startswith(prefix):
+                continue
+            try:
+                vec = json.loads(row["vec"])
+            except (ValueError, TypeError):
+                continue
+            if not isinstance(vec, list) or len(vec) != len(qvec):
+                continue
+            score = cosine(qvec, vec)
+            if score > best:
+                best, best_raw = score, row["raw"]
+        return best_raw if best >= threshold else None
+
+    def put(self, text: str, raw: str, chat: Optional[str] = None, vec: Optional[List[float]] = None) -> None:
         k = self._full_key(text, chat)
         now = time.time()
         q = " ".join(text.split())[:500]
         self.store.am_prune(now - self.ttl)
-        self.store.am_put(entry_id(k), k, now, q, raw, self.max_entries)
+        vec_json = json.dumps([round(x, 6) for x in vec]) if vec else None
+        self.store.am_put(entry_id(k), k, now, q, raw, self.max_entries, vec_json)
         self._mirror_event.set()
 
     def clear(self) -> int:

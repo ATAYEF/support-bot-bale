@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .preview import preview_route
+from .routes import ROUTES, STATUS_FAQ
 
 logger = logging.getLogger("support-bot.evaluation")
 
@@ -58,6 +59,47 @@ def accepted_delete(store, item_id: int) -> bool:
     store.meta_set(ACCEPTED_KEY, json.dumps(kept, ensure_ascii=False))
     return True
 MAX_FAILURES = 200
+REPORT_VERSION = 2  # با تغییر ساختار گزارش بالا می‌رود تا نتیجهٔ قدیمی (بدون گروه‌بندی) خودکار دوباره ساخته شود
+
+# گروه‌بندی پرسش‌های ناموفق: هر گروه یک علت مشخص دارد و یک راه‌حل پیشنهادی
+FAILURE_GROUPS: Dict[str, Dict[str, str]] = {
+    "faq_instead_of_model": {
+        "title": "انتظار پاسخ از مدل، ولی ربات پاسخ آماده یا پرسش متداول داد",
+        "hint": "معمولاً یک کلیدواژهٔ پاسخ آماده یا یک عبارت مشابه‌ِ گسترده زودتر از مدل جواب داده است. اگر پاسخ آماده برای این پرسش درست است، «پذیرفتن مسیر ربات» را بزنید. در غیر این صورت کلیدواژهٔ آن پاسخ آماده را محدودتر کنید (مثلاً به نام دقیق عملیات) یا عبارت مشابهِ گسترده را از پرسش متداول حذف کنید.",
+    },
+    "model_instead_of_faq": {
+        "title": "انتظار پرسش متداول، ولی ربات به مدل فرستاد",
+        "hint": "این پرسش به متن یک پرسش متداول نزدیک است، اما عبارت مشابه کافی نیست. عبارت را به «عبارت‌های مشابه» همان پرسش متداول اضافه کنید. اگر عبارت کاملاً محاوره‌ای است، مسیر را با «اصلاح مسیر دستی» تنظیم کنید.",
+    },
+    "wrong_faq": {
+        "title": "پرسش متداول اشتباه جواب داد",
+        "hint": "پرسش به مسیر درست رفته، ولی پرسش متداولِ دیگری جواب داده است. عبارت‌های مشابهِ این دو پرسش متداول را بررسی کنید؛ عبارتی که به هر دو می‌خورد را حذف یا محدود کنید، یا متن دو پرسش را طوری بازنویسی کنید که از هم متمایز شوند.",
+    },
+    "doc_missing": {
+        "title": "به مدل رفت، ولی بخش مستندات مرتبط همراهش نبود",
+        "hint": "مشکل از بازیابی است، نه از مسیر. نام دقیق سرویس یا فیلد را در متن مستندات بررسی کنید، «حداکثر چانک» و امتیازهای بازیابی را در «بازیابی و مدل» تنظیم کنید، یا بازیابی معنایی را روشن کنید.",
+    },
+    "other_route": {
+        "title": "مسیر دیگر",
+        "hint": "پرسش به مسیری رفت که انتظار نمی‌رفت (بی‌ربط، محدودیت نرخ، ارجاع یا حافظه). پیام را با «بررسی در آزمایش پیام» ببینید و در صورت لزوم مسیر انتظاری را اصلاح کنید.",
+    },
+}
+
+
+def classify_failure(route_bad: bool, got: str, expected: List[str], faq_bad: bool, hit_bad: bool) -> str:
+    """علت اصلی یک پرسش ناموفق (کلید گروه). ترتیب: مسیر، سپس FAQ، سپس مستندات."""
+    if route_bad:
+        got_category = ROUTES[got].category if got in ROUTES else ""
+        if "model.answer" in expected and got != "model.answer" and got_category == STATUS_FAQ:
+            return "faq_instead_of_model"
+        if got == "model.answer" and "faq.direct" in expected:
+            return "model_instead_of_faq"
+        return "other_route"
+    if faq_bad:
+        return "wrong_faq"
+    if hit_bad:
+        return "doc_missing"
+    return "other_route"
 
 # بازنویسی محاوره‌ای: (عبارت در پرسش، جایگزین)؛ برای هر FAQ نخستین قاعدهٔ قابل‌اعمال
 PARAPHRASE_RULES = (
@@ -158,10 +200,11 @@ def build_cases(app) -> List[dict]:
     for sid in sorted(by_service):
         title = titles[sid]
         must = "# " + title  # عنوان در هر چانکِ همان سرویس تکرار می‌شود
+        wrong = [t for o, t in titles.items() if o != sid and t != title]  # ادعای منفی: وقتی بازیابی مطمئن است، سرویس دیگری نباید وارد متن شود
         for name in [title] + (["سرویس " + shorts[sid]] if sid in short_ok else []):
-            add(f"آدرس {name} چیست؟", "service", ["model.answer"], must=must)
-            add(f"{name} چه فیلدهای ورودی دارد؟", "service", ["model.answer"], must=must)
-            add(f"ساختار خروجی {name} چیست؟", "service", ["model.answer"], must=must)
+            add(f"آدرس {name} چیست؟", "service", ["model.answer"], must=must, must_not=wrong)
+            add(f"{name} چه فیلدهای ورودی دارد؟", "service", ["model.answer"], must=must, must_not=wrong)
+            add(f"ساختار خروجی {name} چیست؟", "service", ["model.answer"], must=must, must_not=wrong)
         others = set().union(*(tokens[o] for o in tokens if o != sid)) | common_tokens
         fields = [f for f in re.findall(r"^\|\s*`?([A-Za-z_][A-Za-z0-9_.]{5,})`?\s*\|", texts[sid], re.M) if f in tokens[sid] and f not in others]
         for field in list(dict.fromkeys(fields))[:2]:
@@ -173,6 +216,13 @@ def build_cases(app) -> List[dict]:
         for q, key in GENERAL_QUESTIONS:
             if key in title:
                 add(q, "general", ["model.answer"], must="## " + title)
+    # اگر الگوهای استخراج (رجکس) هیچ سرویس/فیلدی پیدا نکنند، پوشش ارزیابی بی‌صدا صفر می‌شود؛ باید دیده شود
+    if not by_service:
+        logger.warning("ارزیابی: هیچ سرویسی در مستندات پیدا نشد؛ موردهای «سرویس» و «فیلد» ساخته نشدند (ساختار «# سرویس» را بررسی کنید).")
+    elif not any(c["kind"] == "service" for c in cases):
+        logger.warning("ارزیابی: برای %s سرویس هیچ موردی ساخته نشد؛ پوشش ارزیابی صفر است.", len(by_service))
+    elif not any(c["kind"] == "field" for c in cases):
+        logger.warning("ارزیابی: هیچ فیلد یکتایی استخراج نشد (الگوی جدول فیلدها را بررسی کنید)؛ موردهای «فیلد» ساخته نشدند.")
     for q, routes, extra in ROUTING:
         extra = dict(extra)
         if extra.pop("needs_401", False) and not app.creds.reply_401:
@@ -190,6 +240,7 @@ def run_case(app, case: dict) -> dict:
     if case.get("faq"):  # FAQ فقط وقتی مستقیم جواب داده، باید همان FAQ باشد؛ برای بازنویسی‌ها، رفتن به مدل هم قابل‌قبول است
         faq_ok = res.get("faq") == case["faq"] if code == "faq.direct" else route_ok
     hit = chars = None
+    leak = ""
     full = False
     semantic = False
     if code == "model.answer" and case.get("must"):
@@ -199,7 +250,12 @@ def run_case(app, case: dict) -> dict:
         full = sel.text is None
         semantic = getattr(sel, "semantic_extra", 0) > 0  # امبدینگ حداقل یک بخش تازه به این پرسش اضافه کرد
         hit, chars = case["must"] in context, len(context)
-    return {"code": code, "route_ok": route_ok, "faq_ok": faq_ok, "hit": hit, "chars": chars, "full": full, "sem": semantic, "faq_got": res.get("faq", "")}
+        if case.get("must_not") and not full and sel.level == "high":
+            for other in case["must_not"]:
+                if re.search(r"(?m)^# " + re.escape(other) + r"\s*$", context):
+                    leak, hit = other, False
+                    break
+    return {"leak": leak, "code": code, "route_ok": route_ok, "faq_ok": faq_ok, "hit": hit, "chars": chars, "full": full, "sem": semantic, "faq_got": res.get("faq", "")}
 
 
 def run_cases(app, cases: List[dict]) -> Dict[str, Any]:
@@ -208,6 +264,7 @@ def run_cases(app, cases: List[dict]) -> Dict[str, Any]:
     full_len = len(app.knowledge.text)
     kinds: Dict[str, Dict[str, Any]] = {}
     failures: List[dict] = []
+    group_counts: Dict[str, int] = {}  # همهٔ ناموفق‌ها را می‌شمارد (نه فقط آنهایی که در فهرست نمایش می‌آیند)
     semantic_n = 0
     case_ok: Dict[str, bool] = {}  # نتیجهٔ هر پرسش خودِ مدیر (با شناسه)، برای نشان دادن «درست/ناموفق» کنار آن
     for case in cases:
@@ -233,14 +290,19 @@ def run_cases(app, cases: List[dict]) -> Dict[str, Any]:
                 reasons.append("ربات این پرسش را به مسیر دیگری فرستاد.")
             if r["faq_ok"] is False and r["route_ok"]:
                 reasons.append(f"پرسش متداول اشتباهی جواب داد: «{r['faq_got'][:60]}».")
-            if r["hit"] is False:
+            if r["hit"] is False and r.get("leak"):
+                reasons.append(f"بازیابی مطمئن بود، اما بخش سرویس دیگری («{r['leak'][:60]}») هم به مدل رفت.")
+            elif r["hit"] is False:
                 reasons.append(f"پاسخ از مدل بود، اما بخش مستندات «{case['must'][:60]}» در متنی که به مدل رفت نبود.")
+            group = classify_failure(not r["route_ok"], r["code"], list(case["routes"]), r["faq_ok"] is False, r["hit"] is False)
+            group_counts[group] = group_counts.get(group, 0) + 1
             if len(failures) < MAX_FAILURES:
                 failures.append({
                     "kind": case["kind"], "q": case["q"][:200], "id": case.get("id"),
                     "reasons": reasons, "why": " ".join(reasons),
                     "got": r["code"], "expected": list(case["routes"]), "route_bad": not r["route_ok"],
                     "faq": case.get("faq") or "", "accepted": bool(case.get("accepted")),
+                    "group": group,
                 })
     rows = [kinds[k] for k in KIND_ORDER if k in kinds] + [v for k, v in kinds.items() if k not in KIND_ORDER]
     ret_n = sum(a["ret_n"] for a in rows)
@@ -250,7 +312,9 @@ def run_cases(app, cases: List[dict]) -> Dict[str, Any]:
         "total": len(cases), "route_ok": sum(a["route_ok"] for a in rows), "ret_n": ret_n, "hit": sum(a["hit"] for a in rows),
         "avg_chars": chars // ret_n if ret_n else 0, "model_cases": sum(a["model"] for a in rows),
         "kinds": [{**a, "title": KIND_TITLES.get(a["kind"], a["kind"]), "avg_chars": a["chars"] // a["ret_n"] if a["ret_n"] else 0} for a in rows],
-        "failures": failures, "failures_total": sum(a["n"] - a["route_ok"] for a in rows),
+        "failures": failures, "failures_total": sum(group_counts.values()),  # همهٔ موردهای ناموفق (مسیر، FAQ یا بازیابی)؛ با فهرست failures و گروه‌ها هم‌خوان
+        "groups": [{"key": k, "title": FAILURE_GROUPS[k]["title"], "hint": FAILURE_GROUPS[k]["hint"], "count": group_counts[k]}
+                   for k in FAILURE_GROUPS if group_counts.get(k)],
         "no_401_cases": not app.creds.reply_401,
         "case_results": case_ok,
         # وضعیت امبدینگ در لحظهٔ اجرا: تا کاربر بداند بازیابی معنایی واقعاً به کار رفته یا نه
@@ -265,7 +329,7 @@ def run_cases(app, cases: List[dict]) -> Dict[str, Any]:
 class Evaluator:
     """اجرای خودکار و ذخیرهٔ نتیجه. اجرا فقط خواندنی است (dry_run) و همزمان بیش از یکی اجرا نمی‌شود."""
 
-    FINGERPRINT_SETTINGS = ("chunk_high_score", "chunk_min_score", "chunk_rel_cutoff", "chunk_top_k", "chunking", "faq_direct", "intro_max",
+    FINGERPRINT_SETTINGS = ("chunk_high_score", "chunk_min_score", "chunk_rel_cutoff", "chunk_medium_factor", "chunk_heading_split_ratio", "faq_direct_min_message_coverage", "chunk_top_k", "chunking", "faq_direct", "intro_max",
                             "low_confidence_ask", "passage_chars", "common_max_section_chars", "max_user_message_length")
 
     def __init__(self, app):
@@ -288,7 +352,7 @@ class Evaluator:
         payload = {
             "kb": k.text, "faqs": sorted((f[0], sorted(f[2])) for f in k.faqs), "colloquial": sorted(k.colloquial.items()),
             "settings": {n: getattr(app.s, n, None) for n in self.FINGERPRINT_SETTINGS},
-            "custom": app.store.eval_case_list(active_only=True), "creds": bool(app.creds.reply_401),
+            "custom": app.store.eval_case_list(active_only=True), "creds": bool(app.creds.reply_401), "report_version": REPORT_VERSION,
             "irrelevant": sorted(r["phrase"] for r in app.store.irrelevant_list()),
         }
         return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:16]

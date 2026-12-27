@@ -37,22 +37,7 @@ from .services import (
 )
 from .store import (Store, migrate_legacy)
 from . import exports as backup
-from .version import OVERRIDE_META_KEY, load_override, release_info
-
-# گارد سازگاری: اگر version.py قدیمی/ناقص باشد، همین ابتدای اجرا با پیام واضح بشکند،
-# نه وسط کار پنل با AttributeError. فایل‌های backend همیشه باید کامل و با هم جابه‌جا شوند.
-from . import version as _version_mod
-
-_missing = [s for s in ("OVERRIDE_META_KEY", "load_override", "release_info",
-                        "default_release_info", "is_overridden",
-                        "set_override", "override_payload")
-            if not hasattr(_version_mod, s)]
-if _missing:
-    raise ImportError(
-        "backend/version.py با بقیهٔ پروژه هم‌خوان نیست؛ نمادهای نبود: "
-        + "، ".join(_missing)
-        + " ← فایل version.py کامل را جایگزین کنید و فایل‌های backend را همیشه کامل جابه‌جا کنید."
-    )
+from . import release  # شمارهٔ نسخه/تاریخ: منبع حقیقت پایگاه داده است، نه کد
 from .util import (
     BridgeError,
     ConflictError,
@@ -60,43 +45,31 @@ from .util import (
     IMAGE_DEFAULT_QUESTION,
     IMAGE_PROMPT,
     IMAGE_TEXT_PREFIX,
+    format_jalali,
     mask_secrets,
 )
 
 from .cache import AnswerCache
 from .evaluation import Evaluator
 from .embeddings import Embedder
+from .tokens import TokenStore
 from .replies import ReplyBook
 from .custom_replies import CustomReplies
 from .route_fixes import RouteFixes
+from .corrections import Corrections
+from .output_rules import OutputRules
 from .image import add_usage, parse_image_analysis, pick_image, sniff_image_mime
 
-from .pipeline import (  # noqa: F401  (بخشی برای سازگاری با import قدیمی از bot)
+from .pipeline import (
     Ctx,
     Outcome,
     PRE_LLM_STEPS,
     step_support_mode,
     TypingKeeper,
-    PIPELINE,
     _short,
     finish,
     step_llm,
     step_rate_limit,
-    _json_reply,
-    _pair,
-    compact_history,
-    prepare_history,
-    parse_llm_answer,
-    build_operator_notification,
-    step_commands,
-    step_credential_mixup,
-    step_401,
-    step_length,
-    step_off_topic,
-    step_announcement,
-    step_faq,
-    step_cache,
-    step_confidence,
 )
 
 logger = logging.getLogger("support-bot.bot")
@@ -113,6 +86,144 @@ SUPPORT_HELP_TEXT = (
     "• #SUPPORT_LIST — کاربران در حالت پشتیبان"
 )
 FILE_RE = re.compile(r"^#FILE_(\d+)")
+# #TXT_<chatId> [نام‌فایل] ⏎ متن: متن (از خط دوم) به‌صورت فایل .txt برای کاربر فرستاده می‌شود؛ یک‌خطی هم کار می‌کند
+TXT_RE = re.compile(r"^#TXT_(\d+)([\s\S]*)$")
+TXT_MAX_BYTES = 512 * 1024
+
+
+_TO_FA_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+
+
+def _notify_blocked(app, chat_id: Any, block: Dict[str, Any]) -> None:
+    """کاربر بلاک‌شده هر بار که پیام می‌دهد، دلیلی که کارشناس هنگام بلاک نوشته را می‌گیرد.
+    برای بلاک موقت، خط اول تاریخ و زمان رفع بلاک را به شمسی (با رقم فارسی) دارد."""
+    reason = str(block.get("reason") or "").strip()
+    until = block.get("until")
+    if until is None:
+        head = "⛔ دسترسی شما به ربات پشتیبانی بلاک شده است."
+    else:
+        when = format_jalali(float(until)).translate(_TO_FA_DIGITS)
+        head = f"⛔ دسترسی شما به ربات پشتیبانی تا {when} بلاک شده است."
+    text = head + (f"\nدلیل: {reason}" if reason else "")
+    try:
+        app.bale.send_message(chat_id, text)
+    except BridgeError as exc:
+        logger.info("پیام بلاک به %s ارسال نشد: %s", chat_id, exc)
+
+
+_NOTICE_CHAT_RE = re.compile(r"Chat ID:\s*(-?\d{3,20})|#REPLY_(-?\d{3,20})")
+_NOTICE_NAME_RE = re.compile(r"👤 کاربر:\s*([^\n]+)")
+
+
+def _target_from_notice(replied: Dict[str, Any]) -> Optional[str]:
+    """شناسهٔ کاربر از اعلانی که ربات برای کارشناس فرستاده (خط «🆔 Chat ID» یا «#REPLY_<id>»)."""
+    text = str(replied.get("text") or replied.get("caption") or "")
+    m = _NOTICE_CHAT_RE.search(text)
+    if not m:
+        return None
+    return m.group(1) or m.group(2)
+
+
+def _name_from_notice(replied: Dict[str, Any]) -> str:
+    m = _NOTICE_NAME_RE.search(str(replied.get("text") or ""))
+    return m.group(1).strip() if m else ""
+
+
+def _forward_staff_file(app, chat_id: Any, target: str, message: Dict[str, Any]) -> bool:
+    """فایل یا عکسی که کارشناس در ریپلای می‌فرستد، به کاربر هدف فوروارد (با file_id، بدون دانلود) می‌شود."""
+    document, photos = message.get("document"), message.get("photo")
+    try:
+        if isinstance(document, dict) and document.get("file_id"):
+            app.bale.request("sendDocument", {"chat_id": target, "document": document["file_id"]})
+        elif isinstance(photos, list) and photos and isinstance(photos[-1], dict):
+            app.bale.request("sendPhoto", {"chat_id": target, "photo": photos[-1]["file_id"]})
+        else:
+            return False
+    except BridgeError as exc:
+        logger.error("ارسال فایل کارشناس به %s شکست خورد: %s", target, exc)
+        app.bale.send_message(chat_id, "⚠️ ارسال به کاربر ناموفق بود (Chat ID را بررسی کنید).")
+        return True
+    app.store.add_history({"message_id": message.get("message_id", ""), "user_id": target, "answer": "(ارسال فایل توسط کارشناس)", "route": "referral.expert_file"})
+    app._answered(target, str(chat_id), "bale")
+    app.bale.send_message(chat_id, f"✅ فایل برای {target} ارسال شد.")
+    return True
+
+
+_REPLY_HINT = ("ℹ️ برای پاسخ یا فایل به کاربر، روی پیام اعلان همان کاربر ریپلای کنید (Reply).\n"
+               "حالت پشتیبان: ریپلای روی اعلان با 1 (روشن) یا 0 (خاموش).")
+
+
+def _staff_reply_mode(app, message: Dict[str, Any], chat_id: Any, text: str) -> bool:
+    """مدیریت کاربر از چت کارشناس با ریپلای: متن → پاسخ، فایل → ارسال فایل، 1/0 → روشن/خاموش کردن حالت پشتیبان.
+    True یعنی پیام پردازش شد. اگر ریپلای نباشد و پیام متن معمولی باشد، False (مثل قبل)."""
+    replied = message.get("reply_to_message")
+    stripped = text.strip()
+    doc, photos = message.get("document"), message.get("photo")
+    has_file = (isinstance(doc, dict) and bool(doc.get("file_id"))) or (isinstance(photos, list) and bool(photos))
+    target = _target_from_notice(replied) if isinstance(replied, dict) else None
+    if target is None:
+        # ریپلای روی چیزی که اعلان کاربر نیست: کارشناس قصد عمل داشته؛ راهنما، نه پاسخ به‌عنوان کاربر
+        if isinstance(replied, dict) or has_file or stripped in {"0", "1"}:
+            app.bale.send_message(chat_id, _REPLY_HINT)
+            return True
+        return False
+    try:
+        if stripped in {"0", "1"}:
+            if stripped == "1":
+                name = _name_from_notice(replied) or f"کاربر {target}"
+                added = app.store.support_user_add(target, name, "manual")
+                msg = f"✅ کاربر {target} به حالت پشتیبان رفت." if added else f"ℹ️ کاربر {target} از قبل در حالت پشتیبان است."
+            else:
+                msg = (f"✅ کاربر {target} از حالت پشتیبان خارج شد." if app.store.support_user_remove(target)
+                       else f"ℹ️ کاربر {target} در حالت پشتیبان نبود.")
+            app.bale.send_message(chat_id, msg)
+            return True
+        if has_file:
+            return _forward_staff_file(app, chat_id, target, message) or _reply_hint_once(app, chat_id)
+        if stripped:
+            app.operator_reply(target, stripped, via="bale:" + app.staff.name_of(chat_id), by=str(chat_id))
+            app.bale.send_message(chat_id, f"✅ پاسخ برای {target} ارسال شد.")
+        return True
+    except BridgeError as exc:
+        logger.error("پاسخ ریپلای کارشناس به %s شکست خورد: %s", target, exc)
+        app.bale.send_message(chat_id, "⚠️ ارسال به کاربر ناموفق بود (Chat ID را بررسی کنید).")
+        return True
+
+
+def _reply_hint_once(app, chat_id: Any) -> bool:
+    app.bale.send_message(chat_id, _REPLY_HINT)
+    return True
+
+
+def _send_text_file(app, chat_id: Any, target: str, rest: str) -> bool:
+    """دستور #TXT_<chatId>: متن کارشناس به‌صورت فایل .txt (UTF-8 با BOM برای ویندوز) به کاربر فرستاده می‌شود.
+    اگر در خط اول بعد از شناسه نامی بنویسید، همان نام فایل است؛ در غیر این صورت نام پیش‌فرض."""
+    if "\n" in rest:
+        first, body = rest.split("\n", 1)
+        name = first.strip()
+    else:
+        name, body = "", rest
+    body = body.strip()
+    if not body:
+        app.bale.send_message(chat_id, "⚠️ متن فایل را بنویسید: خط اول «#TXT_<chatId> نام‌فایل» و از خط دوم متن.")
+        return True
+    data = body.encode("utf-8-sig")
+    if len(data) > TXT_MAX_BYTES:
+        app.bale.send_message(chat_id, "⚠️ متن فایل بیش از ۵۱۲ کیلوبایت است.")
+        return True
+    filename = re.sub(r'[\\/:*?"<>|\r\n]', "_", name)[:80].strip() or f"پیام_کارشناس_{int(time.time())}"
+    if not filename.lower().endswith(".txt"):
+        filename += ".txt"
+    try:
+        app.bale.send_file(target, filename, data, caption="📄 فایل از کارشناس پشتیبانی")
+    except BridgeError as exc:
+        logger.error("ارسال فایل متنی کارشناس شکست خورد: %s", exc)
+        app.bale.send_message(chat_id, "⚠️ ارسال فایل به کاربر ناموفق بود (Chat ID را بررسی کنید).")
+        return True
+    app.store.add_history({"message_id": "", "user_id": target, "answer": f"(فایل متنی «{filename}» توسط کارشناس)", "route": "referral.expert_file"})
+    app._answered(target, str(chat_id), "bale")
+    app.bale.send_message(chat_id, f"✅ فایل «{filename}» برای {target} ارسال شد.")
+    return True
 
 
 def handle_operator_message(app, message: Dict[str, Any], chat_id: Any, text: str) -> bool:
@@ -143,27 +254,20 @@ def handle_operator_message(app, message: Dict[str, Any], chat_id: Any, text: st
         app.on_content_changed()
         return True
     reply, file_cmd = REPLY_RE.match(text), FILE_RE.match(text)
-    if not reply and not file_cmd:
-        return False
-    stub_id = message.get("message_id", "")
+    txt_cmd = TXT_RE.match(text) if not reply and not file_cmd else None
+    if not reply and not file_cmd and not txt_cmd:
+        return _staff_reply_mode(app, message, chat_id, text)
+    if txt_cmd:
+        return _send_text_file(app, chat_id, txt_cmd.group(1), txt_cmd.group(2))
     try:
         if reply:
             target, body = reply.group(1), reply.group(2).strip()
             app.operator_reply(target, body, via="bale:" + app.staff.name_of(chat_id), by=str(chat_id))
             app.bale.send_message(chat_id, f"✅ پاسخ برای {target} ارسال شد.")
         else:
-            target = file_cmd.group(1)
-            document, photos = message.get("document"), message.get("photo")
-            if isinstance(document, dict) and document.get("file_id"):
-                app.bale.request("sendDocument", {"chat_id": target, "document": document["file_id"]})
-            elif isinstance(photos, list) and photos and isinstance(photos[-1], dict):
-                app.bale.request("sendPhoto", {"chat_id": target, "photo": photos[-1]["file_id"]})
-            else:
+            if not _forward_staff_file(app, chat_id, file_cmd.group(1), message):
                 app.bale.send_message(chat_id, "⚠️ فایلی ضمیمه نشده است. فایل را همراه #FILE_<chatId> بفرستید.")
                 return True
-            app.store.add_history({"message_id": stub_id, "user_id": target, "answer": "(ارسال فایل توسط کارشناس)", "route": "referral.expert_file"})
-            app._answered(target, str(chat_id), "bale")
-            app.bale.send_message(chat_id, f"✅ فایل برای {target} ارسال شد.")
     except BridgeError as exc:
         logger.error("ارسال پاسخ کارشناس شکست خورد: %s", exc)
         try:
@@ -194,9 +298,12 @@ def handle_image(app, message: Dict[str, Any], chat_id: Any) -> bool:
     ctx = Ctx(app=app, message=message, chat_id=chat_id, text="")
     caption = (message.get("caption") or "").strip()
     q_log = "[تصویر] " + _short(caption, 120) if caption else "[تصویر]"
+    media_file_id = file_id or ""
 
     def reply(text: str, route: str, usage: Tuple[Optional[int], Optional[int]] = (None, None)) -> bool:
-        finish(ctx, Outcome(text=text, route=route, banner=False, log_question=q_log, log_answer=text, usage=usage))
+        out = Outcome(text=text, route=route, banner=False, log_question=q_log, log_answer=text, usage=usage)
+        out.media_file_id = media_file_id
+        finish(ctx, out)
         return True
 
     limit_message, warn = app.limiter.check(ctx.key)
@@ -260,6 +367,7 @@ def handle_image(app, message: Dict[str, Any], chat_id: Any) -> bool:
     if out is None:
         out = step_llm(ctx)
     out.usage = add_usage(out.usage, usage)
+    out.media_file_id = media_file_id
     finish(ctx, out)
     return True
 
@@ -274,7 +382,10 @@ def reply_non_text(app, message: Dict[str, Any], chat_id: Any) -> None:
     if limit_message:
         return
     help_text = app.replies.get("off_topic.non_text")
-    finish(ctx, Outcome(text=help_text, route="off_topic.non_text", banner=False, log_question="[پیام غیرمتنی]", log_answer=help_text))
+    media_file_id, _too_big = pick_image(message, app.s.image_max_bytes)
+    out = Outcome(text=help_text, route="off_topic.non_text", banner=False, log_question="[پیام غیرمتنی]", log_answer=help_text)
+    out.media_file_id = media_file_id or ""
+    finish(ctx, out)
 
 
 def handle_update(app, update: Dict[str, Any]) -> None:
@@ -287,8 +398,10 @@ def handle_update(app, update: Dict[str, Any]) -> None:
     caption_or_text = (message.get("text") or message.get("caption") or "").strip()
     if handle_operator_message(app, message, chat_id, caption_or_text):
         return
-    if app.store.block_get(str(chat_id)) is not None and not app.staff.is_staff(chat_id):
-        return  # کاربر بلاک‌شده: بدون پاسخ و بدون هزینه
+    blocked = None if app.staff.is_staff(chat_id) else app.store.block_get(str(chat_id))
+    if blocked is not None:
+        _notify_blocked(app, chat_id, blocked)  # دلیل ثبت‌شده هنگام بلاک
+        return  # بدون پاسخ مدل و بدون هزینه
     text = message.get("text")
     if not isinstance(text, str) or not text.strip():
         if handle_image(app, message, chat_id):
@@ -337,8 +450,12 @@ TUNING_SPEC: Dict[str, Tuple[type, Any, Any]] = {
     "cache_ttl_seconds": (int, 0, 2_592_000), "low_confidence_ask": (bool, None, None), "relevance_precheck": (bool, None, None), "faq_direct": (bool, None, None),
     "typing_indicator": (bool, None, None), "processing_message": (bool, None, None),
     "embed_enabled": (bool, None, None),
+    "llm_model": (str, 1, 120), "embed_model": (str, 1, 120),  # نام مدل پاسخ و مدل امبدینگ (حداقل ۱ نویسه)
     "price_in_per_m": (float, 0, 100_000), "price_out_per_m": (float, 0, 100_000), "price_unit": (str, 0, 12),
 }
+
+
+MODEL_NAME_FIELDS = {"llm_model", "embed_model"}
 
 
 def validate_tuning(data: Any) -> Dict[str, Any]:
@@ -356,6 +473,10 @@ def validate_tuning(data: Any) -> Dict[str, Any]:
         elif kind is str:
             if not isinstance(value, str) or len(value.strip()) > hi:
                 raise ValueError(f"«{name}» باید متنی حداکثر {hi} نویسه باشد.")
+            if len(value.strip()) < lo:
+                raise ValueError(f"«{name}» نباید خالی باشد.")
+            if name in MODEL_NAME_FIELDS and not re.fullmatch(r"[A-Za-z0-9._:/@+\-]+", value.strip()):
+                raise ValueError(f"«{name}» فقط شامل حروف انگلیسی، عدد و نویسه‌های . _ : / @ + - باشد (بدون فاصله).")
             clean[name] = value.strip()
         else:
             if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -395,10 +516,13 @@ class App:
         self.replies = ReplyBook(self.store)
         self.custom_replies = CustomReplies(self.store)
         self.route_fixes = RouteFixes(self.store)  # اصلاح مسیر دستی: پیام‌هایی که همیشه به مدل می‌روند
+        self.output_rules = OutputRules(self.store, lambda: (self.knowledge.synonyms, self.knowledge.colloquial))  # قواعد خروجی مدل: عبارت‌های ممنوع حذف و دستورها به پرامپت اضافه می‌شوند
+        self.corrections = Corrections(self.store)  # اصلاح پاسخ توسط کارشناس: پاسخ درست و رفتار ممنوع
         self.limiter = RateLimiter(self.store, settings)
         self.ann = Announcements(self.store, settings)
         self.creds = Credentials()
         self.knowledge = Knowledge(settings, self.store)
+        self.tokens = TokenStore(settings)  # توکن‌های مدل؛ توکن فعال در settings.llm_api_key قرار می‌گیرد
         self.embedder = Embedder(settings, self.store)  # بازیابی معنایی؛ خاموش مگر EMBED_ENABLED=1
         self.cache = AnswerCache(settings.cache_ttl_seconds, settings.cache_max_entries, self.store, self.memory_fingerprint, settings.answer_memory_file)
         self.tuning_defaults: Dict[str, Any] = {name: getattr(settings, name) for name in TUNING_SPEC}  # مقدار env/پیش‌فرض، پیش از اعمال تنظیمات پنل
@@ -411,6 +535,7 @@ class App:
         self._rating_guard = threading.Lock()
         self.auto_reply_sent = StampStore(self.store, "auto401:")
         self.delivery = Delivery(self.bale, self.store, settings)
+        self.delivery.on_drop = self._outbox_dropped
         self._settings_lock = threading.Lock()
         self._stop = threading.Event()
         self.evaluator = Evaluator(self)  # ارزیابی خودکار؛ نتیجه در تب «ارزیابی» پنل
@@ -437,7 +562,8 @@ class App:
 
     def load(self) -> None:
         self._migrate_archive()
-        info = release_info()
+        release.load(self.store)  # شمارهٔ نسخه/تاریخ ثبت‌شده از پنل (نخستین‌بار از version.py بذر می‌شود)
+        info = release.info()
         logger.info("ربات نسخهٔ %s (آخرین به‌روزرسانی %s) راه‌اندازی شد.", info["version"], info["updated_at"])
         backup.ensure_documents(self.store, self.s)  # یک‌بار: متن فایل‌های فعلی وارد دیتابیس می‌شود
         migrated = migrate_legacy(self.store, self.s)
@@ -445,7 +571,6 @@ class App:
         if migrated:
             logger.info("فایل‌های نسخه‌ی قبلی به پایگاه داده منتقل شد: %s", migrated)
         self.load_admin_settings()
-        load_override(self.store.meta_get(OVERRIDE_META_KEY))  # شماره نسخه/تاریخ دستیِ ذخیره‌شده از پنل
         self._migrate_panel_faqs()
         self._import_csharp_samples()
         self.knowledge.reload()  # مستندات + بلوک اطلاعات دسترسی عمومی داخل همان فایل
@@ -554,12 +679,24 @@ class App:
                 logger.warning("ویرایش پیام ارجاع در چت %s انجام نشد: %s", row["staff_chat"], exc)
         self.store.notice_clear(target)
 
+    def _outbox_dropped(self, item: dict, attempts: int) -> None:
+        """پیام صف‌شده پس از سقف تلاش حذف می‌شود؛ کارشناس یک‌بار باخبر می‌شود تا دستی پیگیری کند."""
+        text = str(item.get("text") or "")
+        note = (f"⚠️ پیامی برای {item.get('chat_id')} پس از {attempts} تلاش ارسال نشد و از صف حذف شد.\n"
+                f"متن: {text[:200]}{'…' if len(text) > 200 else ''}")
+        recipients = [r for r in self.staff.ids() if str(r) != str(item.get("chat_id"))]
+        try:
+            self.delivery.send_operator(note, recipients)
+        except Exception as exc:
+            logger.warning("اطلاع‌رسانی حذف پیام صف‌شده انجام نشد: %s", exc)
+
     def pump_outbox(self) -> int:
         return self.delivery.pump()
 
     def operator_reply(self, target: str, body: str, via: str = "bale", by: Optional[str] = None) -> dict:
         """پاسخ کارشناس را به کاربر می‌فرستد و ارجاع باز او را آرشیو می‌کند (از چت اپراتور یا پنل). ارجاع آرشیوشده را برمی‌گرداند."""
-        self.bale.send_message(target, body)
+        # مثل پاسخ ربات: در قطعی موقت بله پاسخ کارشناس در صف پایدار می‌ماند و گم نمی‌شود
+        self.delivery.send_or_queue(target, body, f"opreply:{target}:{time.time_ns()}")
         self.store.add_history({"user_id": target, "answer": body, "route": "referral.expert_reply"})
         result = self.record_operator_reply(target, body, via)
         self._answered(target, by, via)
@@ -587,13 +724,33 @@ class App:
             self.save_suggestion(question, body)
         return ticket
 
+    # پیشنهادهای مشابه (هم‌پوشانی واژه‌های محتوایی ≥ این حد) در یک گروه می‌نشینند تا تکرار یک پرسش دیده شود، نه ده ردیف مستقل
+    SUGGEST_SIMILAR = 0.5
+
     def save_suggestion(self, question: str, answer: str) -> None:
         q = " ".join(question.split())
         if not q or len(q) > 500 or re.search(r"curl\b|https?://", q, re.I):
             return
         a = " ".join(answer.split())
         if a:
-            self.store.suggestion_add(q, a)
+            sid = self.store.suggestion_add(q, a)
+            self._group_suggestion(sid, q)
+
+    def _group_suggestion(self, sid: int, q: str) -> None:
+        mine = set(AnswerCache.tokens(q))
+        if not mine:
+            return
+        for other in self.store.suggestion_list("pending"):
+            if other["id"] == sid:
+                continue
+            theirs = set(AnswerCache.tokens(other["question"]))
+            if not theirs or len(mine & theirs) / len(mine | theirs) < self.SUGGEST_SIMILAR:
+                continue
+            gid = other["group_id"] or other["id"]
+            if not other["group_id"]:
+                self.store.suggestion_set_group(other["id"], gid)
+            self.store.suggestion_set_group(sid, gid)
+            return
 
     # ── محتوا ──
     def refresh_passage_vectors(self, background: bool = True) -> None:
@@ -727,7 +884,7 @@ class App:
             self.s.max_user_message_length = clean["max_user_message_length"]
         tuning = clean.get("tuning")
         if tuning:
-            old_passage, old_common = self.s.passage_chars, self.s.common_max_section_chars
+            old_passage, old_common, old_embed = self.s.passage_chars, self.s.common_max_section_chars, self.s.embed_model
             candidate = {**{n: getattr(self.s, n) for n in TUNING_SPEC}, **tuning}
             if candidate["chunk_high_score"] < candidate["chunk_min_score"]:
                 raise ValueError("«chunk_high_score» نباید از «chunk_min_score» کمتر باشد.")
@@ -738,7 +895,7 @@ class App:
             self.cache.ttl = self.s.cache_ttl_seconds
             if self.s.passage_chars != old_passage or self.s.common_max_section_chars != old_common:
                 self.knowledge.rebuild()
-            if tuning.get("embed_enabled") and self.embedder.enabled:
+            if (tuning.get("embed_enabled") or self.s.embed_model != old_embed) and self.embedder.enabled:
                 self.refresh_passage_vectors()  # روشن شد: امبدینگ مستندات را در پس‌زمینه بساز
             self.cache.clear()  # پاسخ‌های ذخیره‌شده با تنظیمات قبلی ساخته شده‌اند
 
@@ -772,11 +929,12 @@ class App:
     def health(self) -> Dict[str, Any]:
         return {
             "uptime_seconds": int(time.time() - self.started),
-            "version": release_info()["version"], "updated_at": release_info()["updated_at"],
+            "version": release.info()["version"], "updated_at": release.info()["updated_at"],
             "last_poll_ok": self.last_poll_ok,
             "last_error": {"ts": self.last_error[0], "text": self.last_error[1]} if self.last_error else None,
             "outbox_pending": self.store.outbox_count(),
             "open_referrals": self.store.ticket_counts()["open"],
+            "support_waiting": len(self.store.support_user_list()),
             "cache_entries": len(self.cache),
         }
 

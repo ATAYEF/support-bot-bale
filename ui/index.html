@@ -8,7 +8,7 @@
 <title>پنل مدیریت ربات پشتیبانی بله</title>
 <!-- انتخاب پوسته قبل از اولین رندر (رفع فلش تم)؛ فایل خارجی چون CSP اجازهٔ اسکریپت درون‌خطی نمی‌دهد -->
 <script src="/static/theme-boot.js"></script>
-<link rel="stylesheet" href="/static/admin.css">
+  <link rel="stylesheet" href="/static/admin.css?v={{ASSET_VERSION}}">
 <link rel="icon" href="/static/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="64x64" href="/static/favicon.png">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
@@ -31,8 +31,7 @@
         <span class="nav-chevron" aria-hidden="true">⌄</span>
       </button>
       <div id="nav-group-support" class="nav-group" data-nav-group-panel="support" hidden>
-        <button type="button" data-section="referrals"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4V5Zm4 4h8M8 12h5"/></svg></span><span>ارجاع‌های باز</span><span id="referralBadge" class="count hot" hidden></span></button>
-        <button type="button" data-section="logs"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h14"/></svg></span><span>گفتگوها</span></button>
+        <button type="button" data-section="logs"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h14"/></svg></span><span>گفتگوها</span><span id="supportBadge" class="count hot" hidden></span></button>
         <button type="button" data-section="announcements"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l8 4V6l-8 4H4Zm12 0v4a3 3 0 0 0 3 3M6 14l1.5 5h3L9 14"/></svg></span><span>اطلاعیه‌ها</span></button>
         <button type="button" data-section="send"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12 20 4l-4 16-4-7-8-1Z"/></svg></span><span>ارسال پیام</span></button>
       </div>
@@ -70,6 +69,8 @@
         <button type="button" data-section="expert"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4V5Zm4 4h8M8 12h5"/></svg></span><span>پشتیبان ربات</span></button>
         <button type="button" data-section="access"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5V11Z"/></svg></span><span>دسترسی ادمین</span></button>
         <button type="button" data-section="backup"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 20h14"/></svg></span><span>پشتیبان‌گیری</span></button>
+        <button type="button" data-section="syslog"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/></svg></span><span>گزارش سیستم</span></button>
+        <button type="button" data-section="outrules"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5h14v14H5zM9 9h6M9 13h6M9 17h3"/></svg></span><span>قواعد خروجی مدل</span></button>
       </div>
 
     </nav>
@@ -88,9 +89,13 @@
       </div>
       <div class="top-status-actions">
         <div id="health" class="pill" role="status" aria-live="polite">در حال بررسی…</div>
-        <label class="auto-refresh" title="داشبورد و صندوق ارجاع‌ها هر ۳۰ ثانیه خودکار تازه می‌شوند؛ وقتی در حال تایپ هستید یا یک ارجاع باز است، تازه‌سازی انجام نمی‌شود."><input type="checkbox" id="autoRefresh"> تازه‌سازی خودکار</label>
-        <button type="button" id="restartBot" class="restart-btn" title="ری‌استارت ربات" aria-label="ری‌استارت ربات">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.8-4L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14.8 4L20 15"/><path d="M20 20v-5h-5"/></svg>
+        <label class="auto-refresh" title="داشبورد و صندوق ارجاع‌ها هر ۳۰ ثانیه، فهرست گفتگوها هر ۶۰ ثانیه و ترد گفتگوی باز هر ۱۵ ثانیه خودکار تازه می‌شوند؛ وقتی در حال تایپ هستید تازه‌سازی انجام نمی‌شود.">
+          <input type="checkbox" id="autoRefresh" class="switch" aria-label="تازه‌سازی خودکار">
+          <span>تازه‌سازی خودکار</span>
+        </label>
+        <button type="button" id="restartBot" class="restart-btn" title="راه‌اندازی مجدد ربات" aria-label="راه‌اندازی مجدد ربات">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3"/><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M9 12h.01M15 12h.01M9 16h6"/></svg>
+          <span>راه‌اندازی مجدد ربات</span>
         </button>
       </div>
     </header>
@@ -99,7 +104,7 @@
     <section id="sec-overview" hidden>
       <div class="dashboard-toolbar">
         <div><strong>مرکز کنترل ربات</strong><span class="hint">نمای سریع وضعیت، عملکرد و موارد نیازمند اقدام</span></div>
-        <label class="range-select" for="statDays">بازه آمار <select id="statDays"><option value="1">۲۴ ساعت</option><option value="7" selected>۷ روز</option><option value="30">۳۰ روز</option><option value="365">یک سال</option></select></label>
+        <label class="range-select" for="statDays">بازه آمار <select id="statDays" data-nodirty><option value="1">۲۴ ساعت</option><option value="7" selected>۷ روز</option><option value="30">۳۰ روز</option><option value="365">یک سال</option></select></label>
       </div>
 
       <div id="statCards" class="cards dashboard-kpis"></div>
@@ -107,7 +112,7 @@
       <div id="attentionBox" class="attention-box" hidden></div>
 
       <div class="quick-actions card">
-        <div class="section-head"><div><h2>اقدامات سریع</h2><p class="hint">کارهای پرتکرار اپراتور را مستقیماً اجرا کنید.</p></div></div>
+        <div class="section-head"><div><h2>اقدامات سریع</h2><p class="hint">کارهای پرتکرار کارشناس را مستقیماً اجرا کنید.</p></div></div>
         <div class="quick-grid">
           <button type="button" class="quick-action" data-go="referrals"><span>●</span><b>ارجاع‌های باز</b><small>پاسخ به کاربران منتظر</small></button>
           <button type="button" class="quick-action" data-go="tester"><span>⌁</span><b>آزمایش پیام</b><small>بررسی مسیر پاسخ</small></button>
@@ -120,6 +125,10 @@
         <div class="card"><div class="section-head"><div><h2>مسیر پاسخ پیام‌ها</h2><p class="hint">توزیع مسیرهای پاسخ در بازه انتخابی</p></div></div><div id="groupBars" class="bars"></div></div>
         <div class="card"><div class="section-head"><div><h2>سلامت سیستم</h2><p class="hint">وضعیت اجزای اصلی ربات</p></div></div><div id="systemStatus" class="system-status"></div><dl id="healthList" class="kv technical-status"></dl></div>
       </div>
+      <div class="card">
+        <div class="section-head"><div><h2>رضایت کاربران</h2><p class="hint">امتیاز ۱ تا ۵ که کاربران با دستور /rate ثبت کرده‌اند (هر کاربر فقط یک‌بار)</p></div></div>
+        <div id="satisfaction"></div>
+      </div>
 
       <div class="card technical-card">
         <div class="section-head"><div><h2>جزئیات فنی</h2><p class="hint">شاخص‌های فنی برای بررسی عملکرد و هزینه مدل</p></div></div>
@@ -127,13 +136,17 @@
       </div>
           <div class="card" id="versionCard" hidden>
         <h3>شماره نسخه و تاریخ به‌روزرسانی</h3>
-        <p class="hint">خالی گذاشتن هر فیلد یعنی همان مقدار پیش‌فرض کد.</p>
+        <p class="hint">شماره و تاریخ فقط از همین‌جا تعیین می‌شوند و در پایگاه داده می‌مانند؛ با جایگزین‌کردن فایل‌های پروژه تغییر نمی‌کنند. فیلد خالی یعنی بدون تغییر.</p>
         <p class="hint" id="verNow"></p>
+        <div class="update-panel">
+          <p class="hint" id="updateStatus">وضعیت بروزرسانی بررسی نشده است.</p>
+          <div class="actions"><button type="button" id="updateCheck" class="ghost">بررسی بروزرسانی</button><button type="button" id="updateInstall" class="primary" hidden>دریافت و نصب نسخه جدید</button></div>
+        </div>
         <label for="verNumber">شماره نسخه (مثل 8.5.2)</label>
         <input id="verNumber" type="text" dir="ltr" maxlength="20" autocomplete="off">
         <label for="verDate">تاریخ به‌روزرسانی (شمسی، مثل 1405/07/26)</label>
         <input id="verDate" type="text" dir="ltr" maxlength="10" autocomplete="off">
-        <div class="actions"><button type="button" id="verSave" class="primary">ذخیره</button><button type="button" id="verReset" class="ghost">بازگشت به پیش‌فرض کد</button></div>
+        <div class="actions"><button type="button" id="verSave" class="primary">ذخیره</button><button type="button" id="verReset" class="ghost">همگام‌سازی با فایل version.py</button></div>
       </div>
     </section>
 
@@ -161,7 +174,7 @@
       <div class="card">
         <div class="h-row"><h2>خلأهای دانش ربات</h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="پرسش‌هایی که ربات پاسخ قطعی نداشت. پرسش‌های مشابه یکی شمرده می‌شوند و پرتکرارترین‌ها بالاترند. با افزودن پاسخ به FAQ یا پایگاه دانش، دفعهٔ بعد بدون کارشناس پاسخ داده می‌شود.">؟</span></div>
         <p class="hint">این بخش برای <b>تکمیل دانش ربات</b> است، نه پاسخ به کاربرِ منتظر؛ ارجاع‌های باز را در «ارجاع‌های باز» پاسخ دهید. به‌طور پیش‌فرض فقط مواردی نشان داده می‌شود که ربات یا جزئیات بیشتر خواست یا با اطمینان پایین جواب داد.</p>
-        <label class="range-select" for="unDays">بازه <select id="unDays"><option value="7">۷ روز</option><option value="30" selected>۳۰ روز</option><option value="90">۹۰ روز</option><option value="180">۱۸۰ روز</option></select></label>
+        <label class="range-select" for="unDays">بازه <select id="unDays" data-nodirty><option value="7">۷ روز</option><option value="30" selected>۳۰ روز</option><option value="90">۹۰ روز</option><option value="180">۱۸۰ روز</option></select></label>
         <label class="check" for="unRef"><input type="checkbox" id="unRef"> ارجاع‌های کارشناس هم نشان داده شود</label>
         <p id="unSummary" class="hint" aria-live="polite"></p>
         <div id="unList" class="stack"></div>
@@ -172,7 +185,7 @@
     <section id="sec-cost" hidden>
       <div class="dashboard-toolbar">
         <div><strong>هزینه و مصرف مدل</strong><span class="hint">مصرف توکن، هزینه تخمینی و صرفه‌جویی مسیرهای بدون مدل</span></div>
-        <label class="range-select" for="costDays">بازه <select id="costDays"><option value="1">۲۴ ساعت</option><option value="7" selected>۷ روز</option><option value="30">۳۰ روز</option><option value="365">یک سال</option></select></label>
+        <label class="range-select" for="costDays">بازه <select id="costDays" data-nodirty><option value="1">۲۴ ساعت</option><option value="7" selected>۷ روز</option><option value="30">۳۰ روز</option><option value="365">یک سال</option></select></label>
       </div>
       <div id="costCards" class="cards"></div>
       <p id="costNote" class="hint"></p>
@@ -200,6 +213,12 @@
         <div class="actions"><button type="button" id="testBtn" class="primary">بررسی</button></div>
       </div>
       <div id="testResult"></div>
+      <div class="card corr-list-card">
+        <h2>اصلاح‌های ثبت‌شدهٔ پاسخ ربات</h2>
+        <p class="hint">پرسش‌هایی که پاسخ درستشان را کارشناس نوشته است. این پاسخ‌ها بی‌مدل داده می‌شوند و به مدل هم گفته می‌شود که پرسش‌های مشابه را با همین قاعده پاسخ دهد.</p>
+        <div id="corrList" class="stack"></div>
+        <p id="corrNone" class="empty" hidden>هنوز اصلاحی ثبت نشده است.</p>
+      </div>
     </section>
 
     <!-- سقف پیام‌ها -->
@@ -217,6 +236,18 @@
 
     <!-- بازیابی و مدل -->
     <section id="sec-tuning" hidden>
+      <div class="card">
+        <div class="h-row"><h2>توکن‌های سرویس مدل</h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="توکنِ فعال هم برای مدل پاسخ و هم برای امبدینگ استفاده می‌شود و بلافاصله (بدون ری‌استارت) اعمال می‌شود. متن کامل توکن هرگز در پنل نمایش داده نمی‌شود. توکن‌های افزوده‌شده از اینجا در فایل llm_tokens.json کنار برنامه ذخیره می‌شوند و بر کلید LLM_API_KEY فایل .env اولویت دارند (وقتی فعال باشند).">؟</span></div>
+        <p class="hint">آدرس سرویس: <strong id="tokBase" dir="ltr">—</strong></p>
+        <div id="tokList"></div>
+        <h3 id="tokFormTitle">افزودن توکن</h3>
+        <label for="tokLabel">نام (اختیاری)</label>
+        <input id="tokLabel" type="text" maxlength="40" autocomplete="off">
+        <label for="tokValue" id="tokValueLabel">توکن</label>
+        <input id="tokValue" type="password" dir="ltr" autocomplete="new-password" spellcheck="false" maxlength="512">
+        <label class="check"><input type="checkbox" id="tokActivate" checked> پس از ذخیره، به‌عنوان توکن فعال انتخاب شود</label>
+        <div class="actions"><button type="button" id="tokSave" class="primary">افزودن</button><button type="button" id="tokCancel" class="ghost" hidden>انصراف از ویرایش</button></div>
+      </div>
       <div class="card">
         <div class="h-row"><h2>تنظیمات بازیابی و مدل</h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="پس از ذخیره بلافاصله اعمال می‌شوند (بدون ری‌استارت) و حافظهٔ پاسخ‌ها پاک می‌شود. زیر هر فیلد پیش‌فرضِ فایل .env نوشته شده است. با «آزمایش پیام» اثر تغییرها را ببینید.">؟</span></div>
         <div id="tuneForm"></div>
@@ -297,6 +328,51 @@
     </section>
 
     <!-- پشتیبان‌گیری و نمود فایل‌ها -->
+    <section id="sec-outrules" hidden>
+      <div class="card">
+        <div class="h-row"><h2>قواعد خروجی مدل</h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="قاعده را به‌صورت دستور بنویسید تا مدل آن را رعایت کند. اگر عبارت ممنوع را هم بنویسید، جمله‌ای که آن عبارت را دارد، پیش از ارسال به کاربر حذف می‌شود."></span></div>
+        <div class="outrule-form">
+          <label for="orText">قاعده (به مدل گفته می‌شود)</label>
+          <textarea id="orText" rows="2" maxlength="400" placeholder="مثلاً: هیچ‌وقت نگو در صورت نیاز به اطلاعات بیشتر، با پشتیبانی فنی سامانه تماس بگیرید"></textarea>
+          <label for="orForbid">عبارت ممنوع برای حذف خودکار (اختیاری؛ چند عبارت را با «،» جدا کنید)</label>
+          <input id="orForbid" type="text" maxlength="200" autocomplete="off" placeholder="مثلاً: با پشتیبانی فنی سامانه تماس بگیرید">
+          <label for="orWhen">شرط پرسش برای پاسخ ثابت (اختیاری؛ «@unknown_method» برای نام متد ناموجود، «@unknown_term» برای واژهٔ پرسش که در مستندات نیست)</label>
+          <input id="orWhen" type="text" maxlength="200" autocomplete="off" placeholder="مثلاً: @unknown_method   یا   کد تأیید">
+          <label for="orAnswer">پاسخ ثابت (اختیاری؛ {name} جای نام شناسایی‌شده را می‌گیرد)</label>
+          <textarea id="orAnswer" rows="2" maxlength="1500" placeholder="مثلاً: متد «{name}» در مستندات این سامانه یافت نشد."></textarea>
+          <details class="outrule-help">
+            <summary>راهنمای شرط و پاسخ ثابت</summary>
+            <ul>
+              <li><b>بدون شرط و پاسخ:</b> قاعده فقط به‌عنوان دستور به مدل اضافه می‌شود و هرگز پاسخ ثابت نمی‌دهد.</li>
+              <li><b>شرط <code>@unknown_term</code>:</b> وقتی واژهٔ اصلی پرسش در مستندات نباشد، پاسخ ثابت داده می‌شود (مدل صدا زده نمی‌شود).</li>
+              <li><b>شرط <code>@unknown_method</code>:</b> وقتی پرسش نام متدی دارد که در مستندات نیست، پاسخ ثابت داده می‌شود.</li>
+              <li><b>شرط عبارت فارسی</b> (مثلاً «کد تأیید»): وقتی پرسش آن عبارت را داشته باشد، پاسخ ثابت داده می‌شود. علامت‌های <code>@</code> برای این حالت لازم نیست.</li>
+              <li><b><code>{name}</code> در پاسخ:</b> اختیاری است؛ جای آن واژهٔ ناشناخته یا نام متد نوشته می‌شود. اگر نباشد، پاسخ همان‌طور که هست ارسال می‌شود.</li>
+              <li><b>هر دو فیلد با هم:</b> شرط و پاسخ ثابت باید هر دو پر باشند؛ اگر فقط یکی پر باشد، ذخیره نمی‌شود.</li>
+              <li><b>مثال کامل:</b> قاعده «اگر موضوع پرسش در مستندات نیست، سرویس نزدیک را به‌جای آن معرفی نکن»، شرط <code>@unknown_term</code>، و پاسخ ثابت «موضوع «{name}» در مستندات این سامانه یافت نشد. برای این مورد با کارشناس فنی تماس بگیرید.» را وارد کنید. اگر کاربر بپرسد «جزئیات بارنامه کجاست؟»، پاسخ ثابت با «بارنامه» جایگزین {name} می‌شود و مدل صدا زده نمی‌شود. اگر بپرسد «جزئیات اسناد تجاری کجاست؟»، چون «اسناد تجاری» در مستندات است، پرسش به مدل می‌رود.</li>
+            </ul>
+          </details>
+          <div class="actions"><button type="button" id="orAdd" class="primary small">افزودن قاعده</button></div>
+        </div>
+        <div id="orList" class="stack"></div>
+        <p id="orNone" class="empty" hidden>هنوز قاعده‌ای ثبت نشده است.</p>
+      </div>
+    </section>
+    <section id="sec-syslog" hidden>
+      <div class="card">
+        <div class="h-row"><h2>رویدادهای سیستم</h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="همان پیام‌های پنجرهٔ cmd ربات. فقط رویدادهای همین اجرای ربات نگه داشته می‌شود و با ری‌استارت پاک می‌شود."></span></div>
+        <div class="syslog-tools">
+          <label class="sr" for="slLevel">حداقل سطح</label>
+          <select id="slLevel" aria-label="حداقل سطح"><option value="">همه</option><option value="WARNING">هشدار و خطا</option><option value="ERROR">فقط خطا</option></select>
+          <label class="sr" for="slQ">جست‌وجو در رویدادها</label>
+          <input id="slQ" type="search" autocomplete="off" placeholder="جست‌وجو در متن رویدادها…" data-nodirty>
+          <span id="slCount" class="meta"></span>
+          <button type="button" id="slRefresh" class="ghost small">تازه‌سازی</button>
+        </div>
+        <div id="slList" class="syslog-list" role="log" aria-label="رویدادهای سیستم"></div>
+        <p id="slNone" class="empty" hidden>رویدادی برای نمایش نیست.</p>
+      </div>
+    </section>
     <section id="sec-backup" hidden>
       <div class="card">
         <div class="h-row"><h2>وضعیت پشتیبان</h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="همه‌چیز در دیتابیس است. فایل‌های پوشهٔ data نمود قابل‌خواندن‌اند و با این دکمه به‌روز می‌شوند. اگر پشتیبان تازه نباشد، ربات هنگام بستن هشدار می‌دهد."></span></div>
@@ -325,6 +401,7 @@
         <input id="annKeys" type="text" placeholder="مثلاً: 502، خطای 503">
 
         <label for="annHours">مدت اعتبار</label>
+        <label class="check" for="annExclusive"><input type="checkbox" id="annExclusive"> فقط همین اطلاعیه را نشان بده: ربات به هیچ پیام دیگری پاسخ نمی‌دهد (فقط برای اطلاعیه‌های عمومی؛ بدون کلیدواژه)</label>
         <select id="annHours"></select>
         <div class="actions">
           <button type="button" id="annSave" class="primary">ثبت اطلاعیه</button>
@@ -340,7 +417,7 @@
         <div class="card">
         <div class="h-row"><h2 id="faqFormTitle">پرسش متداول جدید</h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="پاسخ پرسش‌های بسیار نزدیک به این‌ها بدون مدل داده می‌شود؛ هم‌زمان در متن مدل هم می‌آیند تا پاسخ‌های مدل با آن‌ها ناسازگار نشود.">؟</span></div>
         <label for="faqQ">پرسش</label>
-        <input id="faqQ" type="text" maxlength="500">
+        <textarea id="faqQ" rows="5" maxlength="500" aria-label="پرسش"></textarea>
         <label for="faqA">پاسخ</label>
         <textarea id="faqA" rows="5" maxlength="4000"></textarea>
         <div id="faqAliasBox">
@@ -356,7 +433,7 @@
       </div>
       <div class="card">
         <div class="h-row"><h2>فهرست پرسش‌های متداول <span id="kbFaqCount" class="count soft"></span></h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="همهٔ این پرسش‌ها همین الان فعال‌اند و بدون مدل پاسخ داده می‌شوند. با «ویرایش»، پرسش در فرم بالا باز می‌شود؛ تغییر پرسش‌های پایگاه دانش در همان پایگاه دانش ذخیره و بلافاصله اعمال می‌شود (نسخهٔ قبلی در بخش «پایگاه دانش» قابل بازگردانی است).">؟</span></div>
-        <div class="toolbar faq-toolbar"><label for="faqSearch" class="sr">جست‌وجو در پرسش‌ها</label><input id="faqSearch" type="search" placeholder="جست‌وجو در پرسش‌ها و پاسخ‌ها"><span id="faqSearchCount" class="hint"></span></div>
+        <div class="toolbar faq-toolbar"><label for="faqSearch" class="sr">جست‌وجو در پرسش‌ها</label><input id="faqSearch" type="search" placeholder="جست‌وجو در پرسش‌ها و پاسخ‌ها" data-nodirty><span id="faqSearchCount" class="hint"></span></div>
         <div id="kbFaqList" class="stack"></div>
       </div>
       <div class="card faq-wide">
@@ -390,7 +467,7 @@
         <div class="actions"><button type="button" id="evalRun" class="primary">اجرای آزمون دوباره</button></div>
       </div>
       <details class="card eval-details"><summary>جدول جزئیات به تفکیک نوع پرسش</summary><p class="hint">هر ردیف یک دسته از پرسش‌های آزمایشی است. ستون «مستند درست» نشان می‌دهد وقتی پرسش به مدل رفته، بخش مربوط همراهش بوده است یا نه.</p><div id="evalTable" class="table-wrap"></div></details>
-      <div class="card"><div class="h-row"><h2>پرسش‌های ناموفق <span id="evalFailCount" class="count soft"></span></h2></div><p class="hint">این پرسش‌ها به مسیر یا مستند مورد انتظار نرسیدند. برای عبارت‌های مشابه، معمولاً باید همان عبارت را به پرسش متداول اضافه کنید. «پذیرفتن مسیر ربات» فقط وقتی بزنید که پاسخ مدل برای آن پرسش قابل قبول است.</p><div id="evalFailures" class="stack"></div>
+      <div class="card"><div class="h-row"><h2>پرسش‌های ناموفق <span id="evalFailCount" class="count soft"></span></h2></div><p class="hint">این پرسش‌ها به مسیر یا مستند مورد انتظار نرسیدند. برای عبارت‌های مشابه، معمولاً باید همان عبارت را به پرسش متداول اضافه کنید. «پذیرفتن مسیر ربات» فقط وقتی بزنید که پاسخ مدل برای آن پرسش قابل قبول است.</p><div id="evalBulk" class="eval-bulk" hidden></div><div id="evalFailures" class="stack"></div>
         <div class="eval-sub">
           <h3>مسیرهایی که پذیرفته‌اید <span id="evalAcceptedCount" class="count soft"></span></h3>
           <p class="hint">این پرسش‌ها به مسیری که ربات انتخاب کرده می‌روند و دیگر ناموفق حساب نمی‌شوند. با «برگرداندن» به مسیر اصلی برمی‌گردند.</p>
@@ -402,7 +479,7 @@
         <div class="eval-sub">
           <h3>۱. افزودن پرسش جدید</h3>
           <label for="evalQ">پرسش</label>
-          <input id="evalQ" type="text" maxlength="1000">
+          <input id="evalQ" type="text" maxlength="1000" data-nodirty>
           <label for="evalRoutes">مسیری که انتظار دارید (برای چند مورد، Ctrl یا ⌘ را نگه دارید)</label>
           <select id="evalRoutes" multiple size="6"></select>
           <label for="evalMust">کلمه‌ای که باید در متن ارسالی به مدل باشد (اختیاری؛ فقط برای مسیر «پاسخ از مدل»)</label>
@@ -421,7 +498,7 @@
     <section id="sec-replies" hidden>
       <div class="reply-toolbar">
         <label for="replySearch" class="sr">جستجو در پاسخ‌های پیش‌فرض</label>
-        <input id="replySearch" type="search" placeholder="جستجو در عنوان، متن یا زمان ارسال…">
+        <input id="replySearch" type="search" placeholder="جستجو در عنوان، متن یا زمان ارسال…" data-nodirty>
         <span id="replyCount" class="hint" aria-live="polite"></span>
       </div>
       <div id="replyTabs" class="tabs reply-tabs" role="tablist" aria-label="دسته‌های پاسخ"></div>
@@ -430,6 +507,15 @@
     </section>
 
     <section id="sec-irrelevant" hidden>
+      <div class="card">
+        <div class="h-row"><h2>پیام‌های مبهم و کوتاه</h2><span class="tip" tabindex="0" role="note" aria-label="راهنما" data-tip="وقتی پیام کاربر کوتاه و مبهم است (مثلاً «نتیجه بررسی») و نام متد، فیلد یا خطا در آن نیست، ربات به‌جای ارجاع به کارشناس همین متن را می‌فرستد و جزئیات را می‌خواهد. اگر کاربر بعد از این درخواست باز هم بدون جزئیات بنویسد، پیام به کارشناس ارجاع می‌شود.">؟</span></div>
+        <label for="clarText">متن درخواست جزئیات</label>
+        <textarea id="clarText" rows="4" maxlength="1500"></textarea>
+        <div class="actions">
+          <button type="button" id="clarSave" class="primary">ذخیرهٔ متن</button>
+          <button type="button" id="clarReset" class="ghost">بازگشت به پیش‌فرض</button>
+        </div>
+      </div>
       <div class="card">
         <div class="h-row"><h2>پاسخ سوالات نامرتبط</h2><span class="tip" tabindex="0" role="note" aria-label="راهنمای فرم" data-tip="این متن برای پیام‌های نامرتبط مانند سلام، تشکر یا موضوع خارج از سرویس‌ها، بدون استفاده از مدل ارسال می‌شود و بعد از ذخیره بلافاصله اعمال خواهد شد.">؟</span></div>
         <label for="irrReplyText">متن پاسخ</label>
@@ -462,7 +548,7 @@
         <div class="h-row"><h2>فهرست واژه‌ها و جمله‌ها <span id="irrCount" class="count soft"></span></h2></div>
         <div class="toolbar tools">
           <label for="irrQ" class="sr">جست‌وجو در فهرست</label>
-          <input id="irrQ" type="search" placeholder="جست‌وجو در فهرست">
+          <input id="irrQ" type="search" placeholder="جست‌وجو در فهرست" data-nodirty>
           <button type="button" id="irrRestore" class="ghost" hidden>بازگرداندن پیش‌فرض‌های حذف‌شده</button>
         </div>
         <div id="irrList" class="stack"></div>
@@ -508,7 +594,7 @@
         <div id="kbAddQBox" hidden><label for="kbAddQ">پرسش</label><input id="kbAddQ" type="text" maxlength="500"></div>
         <div id="kbAddABox" hidden><label for="kbAddA">پاسخ</label><textarea id="kbAddA" rows="4" maxlength="4000"></textarea></div>
         <div id="kbAddAliasBox" hidden><label for="kbAddAliases">عبارت‌های مشابه (هر خط یکی، اختیاری)</label><textarea id="kbAddAliases" rows="2"></textarea></div>
-        <div id="kbImportBox" hidden><label for="kbImportFile">فایل (اختیاری)</label><input id="kbImportFile" type="file" accept=".txt,.md,.json,.xml,.http,.sh,.text,text/plain"><label for="kbImportRaw">یا متن خام را اینجا بچسبانید</label><textarea id="kbImportRaw" rows="6" maxlength="200000"></textarea><div class="actions"><button type="button" id="kbImportSuggest" class="ghost">پیشنهاد عنوان، جای قرارگیری و پیش‌نویس</button></div><p id="kbImportNote" class="hint" role="status" aria-live="polite"></p></div><div id="kbAddBodyBox"><label for="kbAddBody">متن</label><textarea id="kbAddBody" rows="8" maxlength="200000"></textarea></div>
+        <div id="kbImportBox" hidden><label for="kbImportFile">فایل (اختیاری)</label><input id="kbImportFile" type="file" accept=".docx,.txt,.md,.json,.xml,.http,.sh,.text,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document"><p class="hint">فایل Word با قالب `.docx` خوانده می‌شود و پیش از ذخیره، متن و جای‌گذاری آن را می‌توانید بازبینی کنید.</p><label for="kbImportRaw">یا متن خام را اینجا بچسبانید</label><textarea id="kbImportRaw" rows="6" maxlength="200000"></textarea><div class="actions"><button type="button" id="kbImportSuggest" class="ghost">خواندن فایل و ساخت پیش‌نویس</button></div><p id="kbImportNote" class="hint" role="status" aria-live="polite"></p></div><div id="kbAddBodyBox"><label for="kbAddBody">متن</label><textarea id="kbAddBody" rows="8" maxlength="200000"></textarea></div>
         <div class="actions"><button type="button" id="kbAddPreview" class="ghost">پیش‌نمایش</button><button type="button" id="kbAddApply" class="primary">افزودن به پایگاه دانش</button></div>
         <pre id="kbAddOut" class="diff" hidden></pre>
       </div>
@@ -527,7 +613,7 @@
           <label for="memSearch" class="sr">جست‌وجو در حافظه</label>
           <input id="memSearch" type="search" placeholder="جست‌وجو در پرسش‌ها و پاسخ‌ها">
           <label for="memScope" class="sr">محدوده</label>
-          <select id="memScope"><option value="all">همه</option><option value="global">سراسری (همهٔ کاربران)</option><option value="user">گفتگوهای کاربران</option></select>
+          <select id="memScope" data-nodirty><option value="all">همه</option><option value="global">سراسری (همهٔ کاربران)</option><option value="user">گفتگوهای کاربران</option></select>
           <button type="button" id="memRefresh" class="ghost small">تازه‌سازی</button>
         </div>
         <div id="memSummary" class="hint"></div>
@@ -543,19 +629,22 @@
       <form id="logFilters" class="card chat-filters" role="search">
         <div class="chat-search">
           <label for="fq" class="sr">جست‌وجو در گفتگوها</label>
-          <input id="fq" type="search" autocomplete="off" placeholder="جست‌وجو در پرسش، پاسخ یا نام…">
+          <input id="fq" type="search" autocomplete="off" placeholder="جست‌وجو در پرسش، پاسخ یا نام…" data-nodirty>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm9 16-4.3-4.3"/></svg>
         </div>
         <label for="fstatus" class="sr">وضعیت</label>
-        <select id="fstatus"><option value="">همه وضعیت‌ها</option></select>
+        <select id="fstatus" data-nodirty><option value="">همه وضعیت‌ها</option></select>
+        <button type="button" id="fsupport" class="chip-toggle" aria-pressed="false" title="فقط گفتگوهایی که الان در حالت پشتیبان‌اند و منتظر پاسخ کارشناس هستند">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13v-2a8 8 0 0 1 16 0v2M4 13h3v5H4v-5Zm16 0h-3v5h3v-5Zm-7 5v1a2 2 0 0 1-2 2h-1"/></svg> فقط منتظر کارشناس
+        </button>
         <div class="seg" role="group" aria-label="بازه زمانی">
           <button type="button" id="rangeToday" aria-pressed="false">امروز</button>
           <button type="button" id="range7" aria-pressed="false">۷ روز اخیر</button>
           <button type="button" id="rangeCustom" aria-pressed="false">بازه دلخواه</button>
         </div>
-        <div class="chat-date"><label for="ffrom" class="sr">از تاریخ (شمسی)</label><input id="ffrom" type="text" dir="ltr" inputmode="numeric" placeholder="از تاریخ" autocomplete="off"></div>
-        <span class="hint chat-date-sep" aria-hidden="true">تا</span>
-        <div class="chat-date"><label for="fto" class="sr">تا تاریخ (شمسی)</label><input id="fto" type="text" dir="ltr" inputmode="numeric" placeholder="تا تاریخ" autocomplete="off"></div>
+        <div class="chat-date" id="ffromWrap" hidden><label for="ffrom" class="sr">از تاریخ (شمسی)</label><input id="ffrom" type="text" dir="ltr" inputmode="numeric" placeholder="از تاریخ" autocomplete="off" data-nodirty></div>
+        <span class="hint chat-date-sep" id="dateSep" aria-hidden="true" hidden>تا</span>
+        <div class="chat-date" id="ftoWrap" hidden><label for="fto" class="sr">تا تاریخ (شمسی)</label><input id="fto" type="text" dir="ltr" inputmode="numeric" placeholder="تا تاریخ" autocomplete="off" data-nodirty></div>
         <button type="submit" class="sr">جست‌وجو</button>
       </form>
 
@@ -581,8 +670,10 @@
           <div class="chat-thread" id="chatThread">
             <div class="chat-thread-body messages-container" id="chatThreadBody" role="log" aria-live="polite" aria-label="پیام‌های گفتگو"></div>
             <form class="chat-thread-reply" id="chatReplyForm" hidden>
-              <textarea id="chatReplyText" rows="2" maxlength="3500" placeholder="پاسخ اپراتور را بنویسید…" aria-label="پاسخ اپراتور"></textarea>
+              <textarea id="chatReplyText" rows="2" maxlength="3500" placeholder="پاسخ کارشناس را بنویسید…" aria-label="پاسخ کارشناس"></textarea>
               <div class="actions">
+                <button type="button" id="chatAttach" class="ghost small" title="ارسال فایل به کاربر (متن کادر، توضیح فایل می‌شود)">📎 فایل</button>
+                <input type="file" id="chatFileInput" hidden>
                 <button type="button" id="chatReplyImprove" class="ghost small">بهبود متن</button>
                 <button type="submit" id="chatReplySend" class="primary">ارسال</button>
               </div>
@@ -632,7 +723,7 @@
   </div>
 </dialog>
 <div id="toasts" aria-live="polite"></div>
-  <script src="/static/admin.js"></script>
+<script src="/static/admin.js?v={{ASSET_VERSION}}"></script>
 
 </body>
 </html>

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -10,12 +11,17 @@ from .access import DEFAULT_LOCAL_HOST, DEFAULT_PORT, is_loopback_host, load_sto
 from .util import BridgeError
 
 # کنار فایل اجرایی (.exe) یا ریشه‌ی پروژه؛ در حالت exe، __file__ به پوشه‌ی موقت اشاره می‌کند
-BASE_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
+IS_FROZEN = bool(getattr(sys, "frozen", False))
+BASE_DIR = Path(sys.executable).resolve().parent if IS_FROZEN else Path(__file__).resolve().parent.parent
+RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", BASE_DIR)) if IS_FROZEN else BASE_DIR
+_LOCAL_APP_DATA = Path(os.getenv("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
+USER_DATA_DIR = Path(os.getenv("SUPPORTBOT_DATA_DIR") or (_LOCAL_APP_DATA / "SupportBot" if IS_FROZEN else BASE_DIR / "data"))
 
 
 def load_dotenv(path: "Path | None" = None) -> None:
     """مقادیر .env را به محیط اضافه می‌کند؛ متغیرهای محیطی اولویت دارند."""
-    path = Path(path) if path else BASE_DIR / ".env"
+    candidates = [Path(path)] if path else ([USER_DATA_DIR / ".env", BASE_DIR / ".env"] if IS_FROZEN else [BASE_DIR / ".env"])
+    path = next((candidate for candidate in candidates if candidate.is_file()), candidates[0])
     if not path.is_file():
         return
     for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
@@ -64,13 +70,32 @@ def resolve_path(value: str) -> Path:
 
 def _legacy(name: str) -> str:
     """فایل‌های نسخهٔ قدیمی (فقط برای انتقال یک‌باره): ابتدا پوشهٔ legacy/، وگرنه کنار برنامه."""
-    candidate = BASE_DIR / "legacy" / name
-    return str(candidate if candidate.is_file() else BASE_DIR / name)
+    roots = [USER_DATA_DIR, RESOURCE_DIR] if IS_FROZEN else [BASE_DIR]
+    for root in roots:
+        candidate = root / "legacy" / name
+        if candidate.is_file():
+            return str(candidate)
+        candidate = root / name
+        if candidate.is_file():
+            return str(candidate)
+    return str(USER_DATA_DIR / name if IS_FROZEN else BASE_DIR / name)
 
 
 def _data_file(*names: str) -> str:
     """فایل داده: ابتدا پوشهٔ data/، سپس کنار برنامه (سازگاری با ساختار قدیمی)؛ اگر نبود مسیر data/ نخستین نام."""
-    for folder in (BASE_DIR / "data", BASE_DIR):
+    if IS_FROZEN:
+        USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            user_file = USER_DATA_DIR / name
+            if user_file.is_file():
+                return str(user_file)
+            seed = next((candidate for candidate in (RESOURCE_DIR / "data" / name, RESOURCE_DIR / name) if candidate.is_file()), None)
+            if seed is not None:
+                shutil.copy2(seed, user_file)
+                return str(user_file)
+        return str(USER_DATA_DIR / names[0])
+    folders = [BASE_DIR / "data", BASE_DIR]
+    for folder in folders:
         for name in names:
             candidate = folder / name
             if candidate.is_file():
@@ -86,12 +111,13 @@ class Settings:
         self.bale_api_base = _s("BALE_API_BASE", "https://tapi.bale.ai").rstrip("/")
         self.llm_api_key = _s("LLM_API_KEY")
         self.llm_base_url = _s("LLM_BASE_URL", "https://api.avalai.ir/v1").rstrip("/")
+        self.llm_tokens_file = _s("LLM_TOKENS_FILE") or str(USER_DATA_DIR / "llm_tokens.json" if IS_FROZEN else BASE_DIR / "llm_tokens.json")
         self.llm_model = _s("LLM_MODEL", "gpt-4o-mini")
         self.llm_temperature = _f("LLM_TEMPERATURE", 0.2)  # پایین = پاسخ‌های ثابت‌تر؛ از پنل (بازیابی و مدل) هم قابل‌تغییر است
         self.llm_max_tokens = _i("LLM_MAX_TOKENS", 800)  # سقف خروجی؛ اگر پاسخ‌های واقعی قطع شدند تا 900 بالا ببرید
         self.llm_retries = _i("LLM_RETRIES", 1)
         self.llm_json_mode = _s("LLM_JSON_MODE", "1").lower() in {"1", "true", "yes"}  # در صورت 400 از سمت سرویس خودکار خاموش می‌شود
-        self.llm_timeout = _f("LLM_TIMEOUT", 120)
+        self.llm_timeout = _f("LLM_TIMEOUT", 60)  # مهلت خواندن پاسخ مدل؛ فراخوانی گیرکرده تا این مدت یک صف پردازش را نگه می‌دارد (پاسخ معمول چند ثانیه است)
         # تحلیل تصویر (فقط تصویر محیط کدنویسی/API): مدل بینایی هم دروازه است و هم متن مهم تصویر را به متن تبدیل می‌کند
         self.image_analysis = _flag("IMAGE_ANALYSIS", True)
         self.image_model = _s("IMAGE_MODEL")  # خالی = همان LLM_MODEL (باید ورودی تصویر را پشتیبانی کند)
@@ -104,9 +130,9 @@ class Settings:
         self.public_credentials_file = _s("PUBLIC_CREDENTIALS_FILE")  # اختیاری و فقط برای سازگاری؛ پیش‌فرض: بلوک داخل Knowledge_Base.md
         self.faq_aliases_file = _s("FAQ_ALIASES_FILE") or _data_file("faq_aliases.txt")
         self.synonyms_file = _s("SYNONYMS_FILE") or _data_file("synonyms.txt")  # مترادف‌ها برای بازیابی: هر خط «واژه | مترادف | ...»
-        self.db_file = _s("DB_FILE") or str(BASE_DIR / "bot_data.sqlite3")
-        self.data_dir = _s("DATA_DIR") or str(BASE_DIR / "data")  # همهٔ فایل‌های نمود و پشتیبان (Knowledge_Base.md، لاگ CSV، آرشیو و ...) اینجا
-        self.admin_settings_file = _s("ADMIN_SETTINGS_FILE") or str(BASE_DIR / "admin_settings.json")
+        self.db_file = _s("DB_FILE") or str(USER_DATA_DIR / "bot_data.sqlite3" if IS_FROZEN else BASE_DIR / "bot_data.sqlite3")
+        self.data_dir = _s("DATA_DIR") or str(USER_DATA_DIR if IS_FROZEN else BASE_DIR / "data")
+        self.admin_settings_file = _s("ADMIN_SETTINGS_FILE") or str(USER_DATA_DIR / "admin_settings.json" if IS_FROZEN else BASE_DIR / "admin_settings.json")
         # فایل‌های نسخه‌ی قبلی؛ فقط یک بار به پایگاه داده منتقل می‌شوند
         self.legacy_history_file = _s("HISTORY_FILE") or _legacy("chat_history.csv")
         self.legacy_announcements_file = _s("ANNOUNCEMENTS_FILE") or _legacy("announcements.json")
@@ -139,6 +165,9 @@ class Settings:
         self.chunk_min_score = _f("CHUNK_MIN_SCORE", 3.0)  # کمتر از این: اطمینان پایین (هرگز کل مستندات ارسال نمی‌شود)
         self.chunk_high_score = _f("CHUNK_HIGH_SCORE", 6.0)  # از این به بالا: اطمینان بالا؛ بین دو آستانه: اطمینان متوسط (یک چانک بیشتر و برش ملایم‌تر)
         self.chunk_rel_cutoff = _f("CHUNK_REL_CUTOFF", 0.6)
+        self.chunk_medium_factor = _f("CHUNK_MEDIUM_FACTOR", 0.75)  # در اطمینان متوسط، برش نسبی در این ضریب ضرب می‌شود (گزینه‌های بیشتری می‌ماند)
+        self.chunk_heading_split_ratio = _f("CHUNK_HEADING_SPLIT_RATIO", 0.4)  # تیتر جدید وقتی پاراگراف به این نسبت از سقف طول رسیده باشد، پاراگراف را می‌شکند
+        self.faq_direct_min_message_coverage = _f("FAQ_DIRECT_MIN_MESSAGE_COVERAGE", 0.3)  # حداقل سهم واژه‌های پیام که با FAQ تطبیق دارند تا پاسخ مستقیم از FAQ داده شود
         self.intro_max = _i("INTRO_MAX", 2)  # حداکثر تعداد «معرفی سرویس» که کنار چانک‌ها می‌آید
         self.passage_chars = _i("PASSAGE_CHARS", 1200)
         # بخش‌های «## …» از قسمت عمومی (پیش از نخستین «# سرویس») که از این طول بلندترند، به‌جای ارسال همیشگی، مثل چانک‌ها فقط وقتی مرتبط‌اند به مدل می‌روند؛ ۰ = همه همیشه (رفتار قدیمی)
@@ -152,6 +181,7 @@ class Settings:
         self.embed_enabled = _flag("EMBED_ENABLED", False)
         self.embed_model = _s("EMBED_MODEL", "cohere.embed-multilingual-v3")
         self.embed_timeout = _f("EMBED_TIMEOUT", 3.0)     # مهلت امبدینگ هر پرسش؛ بیشتر از این = فقط BM25
+        self.embed_connect_timeout = _f("EMBED_CONNECT_TIMEOUT", 2.0)  # مهلت اتصال امبدینگ؛ جدا از CONNECT_TIMEOUT تا کندی میزبان امبدینگ پاسخ کاربر را معطل نکند
         self.embed_low_sim = _f("EMBED_LOW_SIM", 0.55)    # BM25 ضعیف ولی شباهت معنایی بالاتر از این = اطمینان متوسط
         self.embed_gap = _f("EMBED_GAP", 0.05)            # چانک معنایی وقتی پذیرفته می‌شود که نزدیک بهترین شباهت باشد
         self.rrf_k = _i("RRF_K", 60)
@@ -159,10 +189,14 @@ class Settings:
         self.low_confidence_ask = _flag("LOW_CONFIDENCE_ASK", False)
         self.relevance_precheck = _flag("RELEVANCE_PRECHECK", True)  # سطح بازیابی متوسط/پایین: پیش‌بررسی بله/نه پیش از ارسال مستندات  # اطمینان پایین + بدون گفتگو: درخواست جزئیات بیشتر بدون مدل
 
-        self.rate_limits = _s("RATE_LIMITS", "60:2,900:5,3600:8,86400:15,2592000:60")
+        self.rate_limits = _s("RATE_LIMITS", "60:4,900:12,3600:20,86400:40,2592000:300")  # «ثانیه:تعداد»؛ فقط پیام‌های رسیده به مدل شمرده می‌شوند. اگر از پنل (سقف پیام‌ها) ذخیره شده باشد، آن مقدار اولویت دارد
         self.max_user_message_length = _i("MAX_USER_MESSAGE_LENGTH", 1000)
         self.cache_ttl_seconds = _i("CACHE_TTL_SECONDS", 86400)
         self.cache_max_entries = _i("CACHE_MAX_ENTRIES", 2000)
+        # حافظهٔ معنایی (L2 امبدینگ): پرسشِ هم‌معنای پاسخ‌داده‌شده، با شباهت کسینوسی ≥ آستانه از حافظه پاسخ داده شود.
+        # فقط وقتی امبدینگ فعال باشد کار می‌کند؛ پیش‌فرض خاموش است چون پاسخ اشتباه از حافظه گران‌تر از یک بار خطای کش است.
+        self.cache_semantic = _flag("CACHE_SEMANTIC", False)
+        self.cache_semantic_threshold = _f("CACHE_SEMANTIC_THRESHOLD", 0.92)
         self.answer_memory_file = _s("ANSWER_MEMORY_FILE") or str(BASE_DIR / "data" / "answer_memory.txt")  # نمود متنی حافظهٔ پاسخ‌ها (فقط خواندنی؛ منبع اصلی در پایگاه داده)
         self.announcement_default_hours = _f("ANNOUNCEMENT_DEFAULT_HOURS", 24)
         self.auto_reply_repeat_seconds = _i("AUTO_REPLY_REPEAT_SECONDS", 21600)
@@ -225,6 +259,7 @@ class Settings:
             ("REQUEST_TIMEOUT", self.request_timeout, lambda v: v > 0, "باید بزرگ‌تر از صفر باشد"),
             ("CONNECT_TIMEOUT", self.connect_timeout, lambda v: v > 0, "باید بزرگ‌تر از صفر باشد"),
             ("LLM_TIMEOUT", self.llm_timeout, lambda v: v > 0, "باید بزرگ‌تر از صفر باشد"),
+            ("EMBED_CONNECT_TIMEOUT", self.embed_connect_timeout, lambda v: v > 0, "باید بزرگ‌تر از صفر باشد"),
             ("POLL_TIMEOUT", self.poll_timeout, lambda v: v >= 0, "نباید منفی باشد"),
             ("RETRY_DELAY", self.retry_delay, lambda v: v >= 0, "نباید منفی باشد"),
             ("MAX_MESSAGE_LENGTH", self.max_message_length, lambda v: v > 0, "باید بزرگ‌تر از صفر باشد"),
@@ -241,6 +276,9 @@ class Settings:
             ("HISTORY_MESSAGE_CHARS", self.history_message_chars, lambda v: v >= 0, "نباید منفی باشد"),
             ("CHUNK_MIN_SCORE", self.chunk_min_score, lambda v: v >= 0, "نباید منفی باشد"),
             ("CHUNK_REL_CUTOFF", self.chunk_rel_cutoff, lambda v: 0 <= v <= 1, "باید بین ۰ و ۱ باشد"),
+            ("CHUNK_MEDIUM_FACTOR", self.chunk_medium_factor, lambda v: 0 < v <= 1, "باید بیشتر از ۰ و حداکثر ۱ باشد"),
+            ("CHUNK_HEADING_SPLIT_RATIO", self.chunk_heading_split_ratio, lambda v: 0 < v <= 1, "باید بیشتر از ۰ و حداکثر ۱ باشد"),
+            ("FAQ_DIRECT_MIN_MESSAGE_COVERAGE", self.faq_direct_min_message_coverage, lambda v: 0 <= v <= 1, "باید بین ۰ و ۱ باشد"),
             ("PASSAGE_CHARS", self.passage_chars, lambda v: v > 0, "باید بزرگ‌تر از صفر باشد"),
             ("COMMON_MAX_SECTION_CHARS", self.common_max_section_chars, lambda v: v >= 0, "نباید منفی باشد"),
             ("MAX_USER_MESSAGE_LENGTH", self.max_user_message_length, lambda v: v >= 0, "نباید منفی باشد"),

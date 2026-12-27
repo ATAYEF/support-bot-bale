@@ -76,9 +76,54 @@ function toast(msg, kind) {
   if (kind === 'error') el.title = 'برای بستن کلیک کنید';
   setTimeout(remove, kind === 'error' ? 9000 : 3500);  // خطاها بیشتر می‌مانند ولی بالاخره محو می‌شوند
 }
+let busyOps = 0;  // عملیات‌های در حال انجام (دکمه‌ها): تا پایان آن‌ها تازه‌سازی پس‌زمینه صبر می‌کند
 async function guard(button, fn) {
   if (button) button.disabled = true;
-  try { return await fn(); } catch (e) { toast(e.message || 'خطای ناشناخته', 'error'); } finally { if (button) button.disabled = false; }
+  busyOps++;
+  try { return await fn(); } catch (e) { toast(e.message || 'خطای ناشناخته', 'error'); } finally { busyOps--; if (button) button.disabled = false; }
+}
+
+/* هشدار ترک فرم‌های بخش‌ها (بجز پایگاه دانش که وضعیت ویژهٔ خودش را دارد): وضعیت هر بخش پس از هر بارگذاری‌اش
+   «پاک» ثبت می‌شود؛ هر تغییر بعد از آن یعنی ذخیره‌نشده، و جابه‌جایی بخش یا بستن صفحه قبل از ذخیره هشدار می‌دهد. */
+const cleanSnapshots = {};
+function formSnapshot(id) {
+  const root = $('#sec-' + id);
+  if (!root) return '';
+  return JSON.stringify([...root.querySelectorAll('input, textarea, select')]
+    .filter((el) => !['search', 'file', 'button', 'submit'].includes(el.type) && !el.hasAttribute('data-nodirty'))  // فیلترهای نمایش داده نیستند
+    .map((el) => (el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value)));
+}
+function markClean(id = current) { if (id && id !== 'knowledge') cleanSnapshots[id] = formSnapshot(id); }
+function sectionDirty(id = current) {
+  return !!id && id !== 'knowledge' && id in cleanSnapshots && cleanSnapshots[id] !== formSnapshot(id);
+}
+window.addEventListener('beforeunload', (e) => { if (sectionDirty()) { e.preventDefault(); e.returnValue = ''; } });
+
+/* تازه‌سازی پس‌زمینه بدون جابه‌جا کردن کاربر: اسکرول صفحه و بخش‌های اسکرول‌شده، فوکوس روی دکمه‌ها و ردیف‌های بازشده
+   پس از بازسازی برمی‌گردند. */
+async function refreshKeepingView(load) {
+  const sec = $('#sec-' + current);
+  const win = { x: window.scrollX, y: window.scrollY };
+  const scrolled = [...sec.querySelectorAll('*')].filter((el) => el.scrollTop > 0).map((el) => [el, el.scrollTop]);
+  const act = document.activeElement;
+  const sig = (el) => el.tagName + '|' + (el.textContent || '').trim().slice(0, 60);
+  const focusSig = act && sec.contains(act) && /^(BUTTON|A)$/.test(act.tagName) ? sig(act) : null;
+  const focusIndex = focusSig ? [...sec.querySelectorAll(act.tagName)].filter((x) => sig(x) === focusSig).indexOf(act) : -1;
+  const openRows = [...sec.querySelectorAll('tr.ref-row[aria-expanded="true"][data-tid]')].map((r) => r.dataset.tid);
+  try {
+    await load();
+  } finally {
+    window.scrollTo(win.x, win.y);
+    for (const [el, top] of scrolled) if (el.isConnected) el.scrollTop = top;
+    for (const tid of openRows) {
+      const row = sec.querySelector('tr.ref-row[data-tid="' + tid + '"]');
+      if (row && row.getAttribute('aria-expanded') !== 'true') row.click();
+    }
+    if (focusSig && focusIndex >= 0) {
+      const same = [...sec.querySelectorAll(focusSig.split('|')[0].toLowerCase())].filter((x) => sig(x) === focusSig);
+      if (same[focusIndex]) same[focusIndex].focus({ preventScroll: true });
+    }
+  }
 }
 
 /* ---------- دیالوگ تأیید/پرسش: جایگزین accessible برای confirm() و prompt() بومی ----------
@@ -129,6 +174,20 @@ askDlg.addEventListener('close', () => {
   else resolve(null);  // انصراف یا Escape
 });
 const ago = (sec) => sec < 90 ? 'چند لحظه' : sec < 5400 ? nf.format(Math.round(sec / 60)) + ' دقیقه' : sec < 172800 ? nf.format(Math.round(sec / 3600)) + ' ساعت' : nf.format(Math.round(sec / 86400)) + ' روز';
+// زمان نسبی فهرست گفتگوها: بیش از ۶۰ تا ۱۲۰ دقیقه «۱ ساعت»؛ بیش از ۲۴ ساعت بر اساس تعداد روزهای تقویمی (به وقت تهران):
+// یک روز «دیروز»، دو روز و بیشتر «۲ روز» و …
+const TEHRAN_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' });
+function tehranDayNumber(ms) {
+  const [y, mo, d] = TEHRAN_DAY.format(new Date(ms)).split('-').map(Number);
+  return Math.round(Date.UTC(y, mo - 1, d) / 86400000);
+}
+const agoChat = (sec) => {
+  if (sec < 90) return 'چند لحظه';
+  if (sec < 3600) return nf.format(Math.round(sec / 60)) + ' دقیقه';          // زیر ۶۰ دقیقه: بر حسب دقیقه
+  if (sec <= 86400) return nf.format(Math.round(sec / 3600)) + ' ساعت';       // بیش از ۶۰ دقیقه تا ۲۴ ساعت: بر حسب ساعت
+  const days = tehranDayNumber(Date.now()) - tehranDayNumber(Date.now() - sec * 1000);  // بیش از ۲۴ ساعت: روز تقویمی (تهران)
+  return days <= 1 ? 'دیروز' : nf.format(days) + ' روز';
+};
 /* رجیستری مسیرها (کد پایدار ← دسته/رنگ/برچسب)؛ از /api/routes بارگذاری می‌شود. اگر نرسید، به تطبیق قدیمیِ متن فارسی برمی‌گردیم. */
 let ROUTE_META = {};
 async function loadRoutes() {
@@ -146,6 +205,8 @@ const statusClass = (s, code) => {
 
 /* ---------- ناوبری ---------- */
 const SECTIONS = {
+  outrules: ['قواعد خروجی مدل', 'قواعدی که مدل همیشه باید رعایت کند یا هرگز نگوید؛ عبارت ممنوع، جمله‌های حاوی آن را از پاسخ حذف می‌کند.'],
+  syslog: ['گزارش سیستم', 'همان رویدادهای پنجرهٔ cmd ربات، جدیدترین اول؛ فیلتر بر اساس سطح و جست‌وجو در متن.'],
   overview: ['نمای کلی', 'وضعیت و عملکرد ربات در بازهٔ انتخابی.'],
   referrals: ['ارجاع‌ها', 'صندوق ارجاع‌های باز، آرشیو پاسخ‌های کارشناس و پرسش‌های پیشنهادی.'],
   unanswered: ['خلأهای دانش', 'پرسش‌هایی که ربات پاسخ قطعی نداشت؛ با افزودن به FAQ یا پایگاه دانش، دانش ربات را کامل کنید.'],
@@ -174,6 +235,13 @@ async function showSection(id) {
     const leave = await askConfirm('تغییرات ذخیره‌نشدهٔ پایگاه دانش از بین نمی‌رود ولی ذخیره هم نشده است. خارج شوید؟', { okText: 'خروج', danger: true });
     if (!leave) {
       // اگر هش از طریق دکمهٔ بازگشت مرورگر عوض شده باشد، با بخش فعلی هماهنگ می‌مانیم
+      if (location.hash !== '#' + current) history.replaceState(null, '', '#' + current);
+      return;
+    }
+  }
+  if (current && current !== id && sectionDirty(current)) {
+    const leave = await askConfirm('تغییرات ذخیره‌نشدهٔ این بخش از بین می‌رود. خارج شوید؟', { okText: 'خروج', danger: true });
+    if (!leave) {
       if (location.hash !== '#' + current) history.replaceState(null, '', '#' + current);
       return;
     }
@@ -237,7 +305,7 @@ async function refreshHealth() {
     if (stale || recentErr) { cls = 'danger'; txt = stale ? '● دریافت پیام متوقف است' : '● خطای اخیر'; }
     pill.className = 'pill ' + cls; pill.textContent = txt;
     pill.title = hl.last_error ? 'آخرین خطا: ' + hl.last_error.text : '';
-    const badge = $('#referralBadge'); badge.hidden = !hl.open_referrals; badge.textContent = nf.format(hl.open_referrals);
+    const sBadge = $('#supportBadge'); sBadge.hidden = !hl.support_waiting; sBadge.textContent = nf.format(hl.support_waiting);
     return st;
   } catch (e) { const pill = $('#health'); pill.className = 'pill danger'; pill.textContent = '● ارتباط با ربات قطع است'; return null; }
 }
@@ -250,14 +318,31 @@ async function loadVersionCard() {
   let v;
   try { v = await api('GET', '/api/version'); } catch (e) { card.hidden = true; return; }
   card.hidden = false;
-  $('#verNow').textContent = 'اکنون: نسخه ' + v.version + ' · به‌روزرسانی ' + v.updated_at + (v.overridden ? ' (دستی)' : ' (پیش‌فرض کد)');
-  $('#verNumber').placeholder = v.default_version;
-  $('#verDate').placeholder = v.default_updated_at;
+  $('#verNow').textContent = 'اکنون: نسخه ' + v.version + ' · به‌روزرسانی ' + v.updated_at + (v.code_version !== v.version || v.code_updated_at !== v.updated_at ? ' · فایل version.py: ' + v.code_version + ' (' + v.code_updated_at + ')' : '');
+  $('#verNumber').placeholder = v.version;
+  $('#verDate').placeholder = v.updated_at;
   if (!verFormReady) { $('#verNumber').value = ''; $('#verDate').value = ''; verFormReady = true; }
+  try {
+    const u = await api('GET', '/api/update/check');
+    const status = $('#updateStatus'), install = $('#updateInstall');
+    status.textContent = u.supported ? (u.update_available ? 'نسخه ' + u.available_version + ' آماده است.' : 'این نسخه به‌روز است.') : (u.message || 'بروزرسانی در دسترس نیست.');
+    install.hidden = !u.update_available;
+  } catch (e) { $('#updateStatus').textContent = e.message || 'بررسی بروزرسانی ناموفق بود.'; }
 }
+
+$('#updateCheck').addEventListener('click', () => guard($('#updateCheck'), async () => {
+  const u = await api('GET', '/api/update/check');
+  $('#updateStatus').textContent = u.supported ? (u.update_available ? 'نسخه ' + u.available_version + ' آماده است.' : 'این نسخه به‌روز است.') : (u.message || 'بروزرسانی در دسترس نیست.');
+  $('#updateInstall').hidden = !u.update_available;
+}));
+$('#updateInstall').addEventListener('click', () => guard($('#updateInstall'), async () => {
+  if (!(await askConfirm('نسخه جدید دریافت و برنامه پس از نصب دوباره اجرا شود؟'))) return;
+  await api('POST', '/api/update/install', {});
+  $('#updateStatus').textContent = 'بروزرسانی دریافت شد؛ برنامه در حال راه‌اندازی مجدد است.';
+}));
 $('#verSave').addEventListener('click', () => guard($('#verSave'), async () => {
   const body = { version: $('#verNumber').value.trim(), updated_at: $('#verDate').value.trim() };
-  if (!(await askConfirm('شماره نسخه و تاریخ به‌روزرسانی تغییر کند؟ (فیلد خالی = پیش‌فرض کد)'))) return;
+  if (!(await askConfirm('شماره نسخه و تاریخ به‌روزرسانی تغییر کند؟ (فیلد خالی = بدون تغییر)'))) return;
   try { await api('PUT', '/api/version', body); }
   catch (err) {
     if (/شماره نسخه/.test(err.message)) return setFieldError($('#verNumber'), err.message);
@@ -268,13 +353,14 @@ $('#verSave').addEventListener('click', () => guard($('#verSave'), async () => {
   toast('شماره نسخه ذخیره شد.'); await refreshHealth(); await loadVersionCard();
 }));
 $('#verReset').addEventListener('click', () => guard($('#verReset'), async () => {
-  if (!(await askConfirm('شماره نسخه و تاریخ به پیش‌فرض کد برگردد؟', { danger: true }))) return;
+  if (!(await askConfirm('شماره نسخه و تاریخ با مقدار فایل version.py جایگزین شود؟', { danger: true }))) return;
   await api('POST', '/api/version/reset', {});
-  toast('به مقدار پیش‌فرض کد برگشت.'); await refreshHealth(); await loadVersionCard();
+  toast('با مقدار فایل version.py همگام شد.'); await refreshHealth(); await loadVersionCard();
 }));
 loaders.overview = async () => {
   loadVersionCard().catch(() => {});
-  const [st, stats] = await Promise.all([refreshHealth(), api('GET', '/api/stats?days=' + $('#statDays').value)]);
+  const [st, stats, sat] = await Promise.all([refreshHealth(), api('GET', '/api/stats?days=' + $('#statDays').value),
+    api('GET', '/api/satisfaction?days=' + $('#statDays').value).catch(() => null)]);
   const hl = st && st.health ? st.health : {};
   const k = st && st.knowledge ? st.knowledge : {};
   const openRef = Number(hl.open_referrals || 0);
@@ -297,10 +383,10 @@ loaders.overview = async () => {
   const attention = clear($('#attentionBox'));
   const issues = [];
   if (openRef) issues.push({ cls: 'danger', text: nf.format(openRef) + ' کاربر منتظر پاسخ کارشناس هستند.', go: 'referrals', action: 'مشاهده ارجاع‌ها' });
-  if (Number(hl.outbox_pending || 0)) issues.push({ cls: 'warn', text: nf.format(hl.outbox_pending) + ' اطلاعیه در صف ارسال است.', go: 'announcements', action: 'مشاهده اطلاعیه‌ها' });
-  if (hl.last_error) issues.push({ cls: 'danger', text: 'آخرین خطا: ' + hl.last_error.text, go: 'logs', action: 'مشاهده لاگ‌ها' });
+  if (Number(hl.outbox_pending || 0)) issues.push({ cls: 'warn', text: nf.format(hl.outbox_pending) + ' پیام در صف ارسال مانده و هنوز فرستاده نشده است.', go: 'syslog', action: 'بررسی لاگ‌ها' });
+  if (hl.last_error) issues.push({ cls: 'danger', text: 'آخرین خطا: ' + hl.last_error.text, go: 'syslog', action: 'مشاهده لاگ‌ها' });
   const stale = hl.last_poll_ok && Date.now() / 1000 - hl.last_poll_ok > 120;
-  if (stale) issues.push({ cls: 'danger', text: 'دریافت پیام بیش از ۲ دقیقه است که به‌روزرسانی نشده.', go: 'logs', action: 'بررسی لاگ‌ها' });
+  if (stale) issues.push({ cls: 'danger', text: 'دریافت پیام بیش از ۲ دقیقه است که به‌روزرسانی نشده.', go: 'syslog', action: 'بررسی لاگ‌ها' });
   attention.hidden = false;
   attention.className = 'attention-box' + (issues.some(x => x.cls === 'danger') ? ' danger' : '');
   if (!issues.length) {
@@ -320,18 +406,45 @@ loaders.overview = async () => {
   const entries = Object.entries(stats.groups || {}).sort((a, b) => b[1] - a[1]);
   if (!entries.length) bars.append(h('p', { class: 'empty', text: 'در این بازه پیامی ثبت نشده است.' }));
   const max = entries.length ? entries[0][1] : 1;
+  // درصد هر مسیر از کل پاسخ‌های بازهٔ انتخابی؛ زیر ۱۰٪ با یک رقم اعشار (مثلاً ۰٫۵٪) تا مسیرهای کوچک صفر نشوند
+  const groupTotal = entries.reduce((sum, [, n]) => sum + n, 0);
   for (const [g, n] of entries) {
     const fill = h('div', { class: 'fill' }); fill.style.width = Math.max(2, Math.round(100 * n / max)) + '%';
-    bars.append(h('div', { class: 'bar' }, h('span', { text: GROUP_LABELS[g] || g }), h('div', { class: 'track' }, fill), h('span', { text: nf.format(n) })));
+    const pct = groupTotal ? (100 * n / groupTotal) : 0;
+    const pctText = nf.format(pct < 10 ? Math.round(pct * 10) / 10 : Math.round(pct)) + '٪';
+    bars.append(h('div', { class: 'bar' }, h('span', { text: GROUP_LABELS[g] || g }), h('div', { class: 'track' }, fill),
+      h('span', { class: 'bar-value', text: nf.format(n) + ' (' + pctText + ')', title: 'سهم این مسیر: ' + pctText + ' از ' + nf.format(groupTotal) + ' پاسخ' })));
+  }
+
+  const satBox = clear($('#satisfaction'));
+  if (sat) {
+    const allTime = sat.all_time || { total: 0 };
+    if (!sat.total) {
+      satBox.append(h('p', { class: 'empty', text: 'در این بازه امتیازی ثبت نشده است.' + (allTime.total ? ' از ابتدا: ' + nf.format(allTime.total) + ' امتیاز، میانگین ' + nf.format(allTime.average) + ' از ۵.' : '') }));
+    } else {
+      const LABELS = ['خیلی ضعیف', 'ضعیف', 'متوسط', 'خوب', 'عالی'];
+      satBox.append(h('p', { class: 'sat-summary' }, h('strong', { class: 'sat-avg', text: nf.format(sat.average) }), h('span', { text: 'از ۵ · ' + nf.format(sat.total) + ' امتیاز در این بازه' + (allTime.total !== sat.total ? ' · از ابتدا: میانگین ' + nf.format(allTime.average) + ' (' + nf.format(allTime.total) + ' امتیاز)' : '') })));
+      const top = Math.max(...sat.dist, 1);
+      const list = h('div', { class: 'bars' });
+      for (let i = 4; i >= 0; i--) {
+        const n = sat.dist[i];
+        const fill = h('div', { class: 'fill' }); fill.style.width = (n ? Math.max(2, Math.round(100 * n / top)) : 0) + '%';
+        list.append(h('div', { class: 'bar' }, h('span', { text: nf.format(i + 1) + ' — ' + LABELS[i] }), h('div', { class: 'track' }, fill),
+          h('span', { class: 'bar-value', text: nf.format(n) + ' (' + nf.format(Math.round(100 * n / sat.total)) + '٪)' })));
+      }
+      satBox.append(list);
+    }
   }
 
   const sys = clear($('#systemStatus'));
+  const activeAnn = Number((st && st.announcements) || 0);  // اطلاعیه‌های فعال (نه صف ارسال)
   const recentErr = hl.last_error && Date.now() / 1000 - hl.last_error.ts < 300;
   const systemRows = [
     ['دریافت پیام', stale ? 'متوقف/کند' : 'فعال', stale ? 'danger' : 'ok'],
     ['ارسال پیام', recentErr ? 'بررسی شود' : 'فعال', recentErr ? 'warn' : 'ok'],
     ['پایگاه دانش', k.services ? nf.format(k.services) + ' سرویس' : 'فعال', 'ok'],
-    ['صف اطلاعیه', hl.outbox_pending ? nf.format(hl.outbox_pending) + ' مورد' : 'خالی', hl.outbox_pending ? 'warn' : 'ok'],
+    ['اطلاعیه‌های فعال', activeAnn ? nf.format(activeAnn) + ' مورد' : 'ندارد', 'ok'],
+    ['صف ارسال پیام', hl.outbox_pending ? nf.format(hl.outbox_pending) + ' پیام' : 'خالی', hl.outbox_pending ? 'warn' : 'ok'],
   ];
   for (const [label, value, state] of systemRows) sys.append(h('div', { class: 'system-row' }, h('span', { class: 'label' }, h('i', { class: 'status-dot ' + (state === 'ok' ? '' : state) }), label), h('span', { class: 'value', text: value })));
 
@@ -344,6 +457,8 @@ loaders.overview = async () => {
   for (const [a, b] of rows) dl.append(h('dt', { text: a }), h('dd', { text: b }));
 
   const tech = clear($('#technicalStats'));
+  // زیر میله‌ها: نرخ «ربات پاسخ نداد» (فقط ارجاع‌هایی که خود ربات ایجاد کرده) و تعداد پاسخ‌های کارشناس جدا از فعالیت ربات
+  bars.append(h('p', { class: 'meta', text: 'ربات پاسخ نداد: ' + nf.format(stats.bot_no_answer_pct || 0) + '٪ از پیام‌های کاربران · پاسخ‌های کارشناس (جدا از ربات): ' + nf.format(stats.staff_rows || 0) }));
   const technical = [
     ['میانگین توکن ورودی', nf.format(stats.avg_in || 0)],
     ['فراخوانی مدل', nf.format(stats.llm_calls || 0)],
@@ -361,7 +476,12 @@ async function fillCredit() {
   const card = $('#creditStat');
   if (!card) return;
   const el = $('strong', card);
-  const fail = (msg) => { el.textContent = '—'; card.append(h('small', { class: 'hint', text: msg })); };
+  const fail = (msg) => {
+    el.textContent = '—';
+    for (const old of card.querySelectorAll('small.hint')) old.remove();  // خطای قبلی جایگزین می‌شود، نه اضافه
+    card.append(h('small', { class: 'hint', text: msg }));
+  };
+  for (const old of card.querySelectorAll('small.hint')) old.remove();
   try {
     const c = await api('GET', '/api/credit');
     const n = (v) => (v == null || v === '' || isNaN(Number(v)) ? null : Number(v));
@@ -508,17 +628,32 @@ function referralDetail(t) {
     h('section', { class: 'ref-col' }, ticketResponse(t)));
 }
 
+// عبارت‌های مشابهِ پیشنهادی هر پرسش یک بار از مدل گرفته می‌شود و در حافظهٔ صفحه نگه داشته می‌شود (بدون تکرار هزینه)
+const aliasSuggestCache = new Map();
+function suggestedAliasesFor(sg) {
+  if (!aliasSuggestCache.has(sg.id)) {
+    aliasSuggestCache.set(sg.id, api('POST', '/api/faqs/suggest-aliases', { question: sg.question, aliases: [] })
+      .then((r) => (r.aliases || []).join('\n')).catch(() => ''));
+  }
+  return aliasSuggestCache.get(sg.id);
+}
 async function loadSuggestions() {
   const sugs = await api('GET', '/api/suggestions'); tk.suggestions = sugs.length; renderTabs();
   const sl = clear($('#suggestionList'));
   if (!sugs.length) sl.append(h('p', { class: 'empty', text: 'پرسش پیشنهادی در انتظار بازبینی نیست. بعد از هر پاسخ کارشناس، پرسش و پاسخ اینجا برای افزودن به پرسش‌های متداول می‌آید.' }));
   for (const sg of sugs) {
-    const q = h('input', { type: 'text', value: sg.question, 'aria-label': 'پرسش' }), a = h('textarea', { rows: 3, value: sg.answer, 'aria-label': 'پاسخ' }), al = h('textarea', { rows: 2, placeholder: 'عبارت‌های مشابه (هر خط یکی، اختیاری)', 'aria-label': 'عبارت‌های مشابه' });
+    const q = h('input', { type: 'text', value: sg.question, 'aria-label': 'پرسش' }), a = h('textarea', { rows: 3, value: sg.answer, 'aria-label': 'پاسخ' }), al = h('textarea', { rows: 2, placeholder: 'عبارت‌های مشابه (هر خط یکی، اختیاری؛ پیشنهاد مدل پیش‌پر می‌شود)', 'aria-label': 'عبارت‌های مشابه' });
+    // پیشنهاد عبارت‌های مشابه فقط وقتی کارشناس این فیلد را باز می‌کند از مدل گرفته می‌شود (نه برای همهٔ ردیف‌ها هنگام باز شدن برگه)
+    al.addEventListener('focus', () => { if (!al.value) suggestedAliasesFor(sg).then((txt) => { if (!al.value && txt) { al.value = txt; markClean(); } }); }, { once: true });
+    const sameCount = sg.group_count || 1;
+    const groupNote = sg.ready
+      ? h('span', { class: 'count hot', text: 'آماده بازبینی · ' + nf.format(sameCount) + ' پرسش مشابه' })
+      : (sameCount > 1 ? h('span', { class: 'count soft', text: nf.format(sameCount) + ' پرسش مشابه در صف' }) : null);
     const accept = h('button', { type: 'button', class: 'primary', text: 'افزودن به پرسش‌های متداول', onclick: () => guard(accept, async () => {
       await api('POST', '/api/suggestions/' + sg.id + '/accept', { question: q.value, answer: a.value, aliases: al.value.split('\n') }); toast('به پرسش‌های متداول اضافه شد.'); await loaders.referrals();
     }) });
     const reject = h('button', { type: 'button', class: 'ghost', text: 'رد', onclick: () => guard(reject, async () => { await api('POST', '/api/suggestions/' + sg.id + '/reject'); await loaders.referrals(); }) });
-    sl.append(h('div', { class: 'item' }, h('div', { class: 'meta', text: 'ثبت‌شده: ' + fmtTs(sg.ts) }), q, a, al, h('div', { class: 'actions' }, accept, reject)));
+    sl.append(h('div', { class: 'item' }, h('div', { class: 'meta', text: 'ثبت‌شده: ' + fmtTs(sg.ts) }, groupNote), q, a, al, h('div', { class: 'actions' }, accept, reject)));
   }
 }
 
@@ -529,7 +664,7 @@ function openReferralTable(items, now) {
     const users = t.thread.filter((m) => m.who === 'user');
     const detail = h('tr', { hidden: true, class: 'detail' }, h('td', { colspan: 4 }, referralDetail(t)));
     const toggle = () => { detail.hidden = !detail.hidden; row.setAttribute('aria-expanded', String(!detail.hidden)); };
-    const row = h('tr', { class: 'row ref-row', tabindex: 0, 'aria-expanded': 'false',
+    const row = h('tr', { class: 'row ref-row', tabindex: 0, 'aria-expanded': 'false', 'data-tid': String(t.id),
       onclick: (e) => { if (!/^(BUTTON|TEXTAREA|INPUT|SELECT|LABEL|A)$/.test(e.target.tagName)) toggle(); },
       onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } } },
       h('td', { class: 'num', text: nf.format(tk.offset + i + 1) }),
@@ -577,6 +712,16 @@ $('#ticketExport').addEventListener('click', () => guard($('#ticketExport'), asy
 }));
 
 /* ---------- آزمایش پیام ---------- */
+// گزینه‌های پرسش متداول برای «اصلاح مسیر → پاسخ از FAQ» (هر بار از سرور؛ پرسش‌های تازه هم دیده می‌شوند)
+// هر دو منبع پرسش متداول: پنل («p:<id>») و پایگاه دانش («k:<پرسش>»)؛ پایگاه دانش بیشتر پرسش‌ها را دارد
+async function loadFaqOptions(sel, selected) {
+  const panel = await api('GET', '/api/faqs').catch(() => []);
+  const kb = await api('GET', '/api/faqs/kb').catch(() => []);
+  sel.replaceChildren(h('option', { value: '', text: 'انتخاب پرسش متداول…' }));
+  for (const f of panel) sel.append(h('option', { value: 'p:' + f.id, text: '#' + f.id + ' · ' + String(f.question).slice(0, 90) }));
+  for (const f of kb) sel.append(h('option', { value: 'k:' + f.question, text: 'پایگاه دانش · ' + String(f.question).slice(0, 90) }));
+  if (selected) sel.value = selected;
+}
 $('#testBtn').addEventListener('click', () => guard($('#testBtn'), async () => {
   const r = await api('POST', '/api/dryrun', { text: $('#testText').value, chat_active: $('#testActive').checked });
   const out = clear($('#testResult'));
@@ -591,6 +736,7 @@ $('#testBtn').addEventListener('click', () => guard($('#testBtn'), async () => {
       await showSection('faqs');
       faqReset();
       $('#faqQ').value = q.slice(0, 500);
+
       $('#faqA').value = r.code === 'cache.hit' ? (r.answer || '') : '';
       toast(r.code === 'cache.hit' ? 'پاسخ پیشنهادی از حافظه در فرم قرار گرفت؛ قبل از ذخیره بازبینی کنید.' : 'پرسش در فرم قرار گرفت؛ پاسخ را خودتان بنویسید.');
       $('#faqA').focus();
@@ -618,7 +764,9 @@ $('#testBtn').addEventListener('click', () => guard($('#testBtn'), async () => {
   }
   routeCard.append(h('details', { class: 'test-details' }, h('summary', { text: 'جزئیات مراحل (' + r.steps.length + ' مرحله)' }), flow));
   if (r.route_fix) routeCard.append(h('div', { class: 'route-fix-note' },
-    h('span', { text: 'اصلاح دستی فعال است: این پیام همیشه با مدل و مستندات پاسخ داده می‌شود.' }),
+    h('span', { text: r.route_fix_kind === 'faq'
+      ? 'اصلاح دستی فعال است: این پیام همیشه با پرسش متداول «' + (r.route_fix_faq ? r.route_fix_faq.question.slice(0, 80) : '—') + '» پاسخ داده می‌شود.'
+      : 'اصلاح دستی فعال است: این پیام همیشه با مدل و مستندات پاسخ داده می‌شود.' }),
     h('button', { type: 'button', class: 'ghost small', text: 'حذف اصلاح مسیر', onclick: (e) => guard(e.currentTarget, async () => {
       await api('POST', '/api/route-fixes/remove', { text: $('#testText').value });
       toast('اصلاح مسیر حذف شد؛ مسیر قبلی دوباره اعمال می‌شود.');
@@ -626,8 +774,11 @@ $('#testBtn').addEventListener('click', () => guard($('#testBtn'), async () => {
     }) })));
   const catSelect = h('select', { class: 'correct-select' });
   for (const c of (r.categories || [])) { const o = h('option', { value: c, text: c }); o.selected = c === r.category; catSelect.append(o); }
+  const faqSel = h('select', { class: 'correct-select faq-pick', 'aria-label': 'پرسش متداول پاسخ‌دهنده', hidden: true });
+  loadFaqOptions(faqSel, r.route_fix_faq ? (r.route_fix_faq.id ? 'p:' + r.route_fix_faq.id : 'k:' + r.route_fix_faq.question) : null);
   const shortcutBox = h('div', { class: 'actions' });
   const renderShortcut = () => {
+    faqSel.hidden = catSelect.value !== 'پاسخ از FAQ';
     shortcutBox.replaceChildren();
     if (catSelect.value === 'پاسخ از FAQ') shortcutBox.append(h('button', { type: 'button', class: 'ghost small', text: 'ساخت پرسش متداول از این پیام',
       onclick: async () => {
@@ -648,15 +799,24 @@ $('#testBtn').addEventListener('click', () => guard($('#testBtn'), async () => {
   renderShortcut();
   routeCard.append(h('div', { class: 'correct-box' },
     h('strong', { text: 'اصلاح مسیر' }),
-    h('p', { class: 'hint', text: 'اگر این پیام باید از مسیر دیگری پاسخ بگیرد، دستهٔ درست را انتخاب کنید. «پاسخ از مدل» یعنی این پیام از این به بعد همیشه با مدل و مستندات پاسخ داده شود (پاسخ آماده، FAQ مستقیم و حافظه کنار گذاشته می‌شوند). سایر دسته‌ها فقط به موردهای ارزیابی می‌روند.' }),
-    h('div', { class: 'actions' }, catSelect, h('button', { type: 'button', class: 'primary small', text: 'ثبت مسیر درست',
+    h('p', { class: 'hint', text: 'اگر این پیام باید از مسیر دیگری پاسخ بگیرد، دستهٔ درست را انتخاب کنید. «پاسخ از FAQ» یعنی همان پاسخ پرسش متداولِ انتخابی داده شود. «پاسخ از مدل» یعنی این پیام از این به بعد همیشه با مدل و مستندات پاسخ داده شود (پاسخ آماده، FAQ مستقیم و حافظه کنار گذاشته می‌شوند). سایر دسته‌ها فقط به موردهای ارزیابی می‌روند.' }),
+    h('div', { class: 'actions' }, catSelect, faqSel, h('button', { type: 'button', class: 'primary small', text: 'ثبت مسیر درست',
       onclick: (e) => guard(e.currentTarget, async () => {
-        const saved = await api('POST', '/api/dryrun/correct', { text: $('#testText').value, category: catSelect.value });
-        toast(saved.route_fix ? 'این پیام از این به بعد همیشه به مدل می‌رود.' : 'مسیر درست «' + catSelect.value + '» به موردهای ارزیابی اضافه شد.');
+        const payload = { text: $('#testText').value, category: catSelect.value };
+        if (catSelect.value === 'پاسخ از FAQ') {
+          if (!faqSel.value) throw new Error('یک پرسش متداول انتخاب کنید.');
+          if (faqSel.value.startsWith('k:')) payload.faq_question = faqSel.value.slice(2);
+          else payload.faq_id = Number(faqSel.value.slice(2));
+        }
+        const saved = await api('POST', '/api/dryrun/correct', payload);
+        toast(saved.route_fix_kind === 'model' ? 'این پیام از این به بعد همیشه به مدل می‌رود.'
+          : saved.route_fix_kind === 'faq' ? 'این پیام از این به بعد با همان پرسش متداول پاسخ داده می‌شود.'
+          : 'مسیر درست «' + catSelect.value + '» به موردهای ارزیابی اضافه شد.');
         $('#testBtn').click();
       }) })),
     shortcutBox));
   if (r.if_active) routeCard.append(h('p', { class: 'hint', text: 'در گفتگوی فعال (پیام‌های پیاپی) همین پیام به «' + r.if_active + '» می‌رسد؛ برای دیدن آن، گزینهٔ «گفتگوی فعال» را روشن کنید.' }));
+  routeCard.append(renderCorrectionForm(r));
   out.append(routeCard);
   if (r.answer) {
     out.append(h('div', { class: 'card' }, h('div', { class: 'section-head' }, h('div', {}, h('h2', { text: 'پاسخی که ربات می‌دهد' }), h('p', { class: 'hint', text: 'این متن بدون صدا زدن مدل و بدون مصرف سهمیه مشخص می‌شود.' }))),
@@ -748,8 +908,15 @@ $('#saveLimits').addEventListener('click', () => guard($('#saveLimits'), async (
 /* ---------- اطلاعیه‌ها ---------- */
 const HOURS = [['1', '۱ ساعت'], ['6', '۶ ساعت'], ['24', '۱ روز'], ['72', '۳ روز'], ['168', '۷ روز'], ['perm', 'بدون انقضا']];
 let annEditing = null;
+// «فقط اطلاعیه» فقط برای اطلاعیه‌های عمومی است؛ با کلیدواژه، اطلاعیه همیشه فقط برای پیام‌های مرتبط می‌آید
+function annSyncExclusive() {
+  const targeted = $('#annKeys').value.trim() !== '';
+  $('#annExclusive').disabled = targeted;
+  if (targeted) $('#annExclusive').checked = false;
+}
+$('#annKeys').addEventListener('input', annSyncExclusive);
 function annReset() {
-  annEditing = null; $('#annText').value = ''; $('#annKeys').value = ''; $('#annFormTitle').textContent = 'اطلاعیهٔ جدید'; $('#annCancel').hidden = true; $('#annSave').textContent = 'ثبت اطلاعیه';
+  annEditing = null; $('#annText').value = ''; $('#annKeys').value = ''; $('#annExclusive').checked = false; annSyncExclusive(); $('#annFormTitle').textContent = 'اطلاعیهٔ جدید'; $('#annCancel').hidden = true; $('#annSave').textContent = 'ثبت اطلاعیه';
   const sel = clear($('#annHours')); HOURS.forEach(([v, t]) => sel.append(h('option', { value: v, text: t, selected: v === '24' })));
 }
 loaders.announcements = async () => {
@@ -757,11 +924,11 @@ loaders.announcements = async () => {
   const items = await api('GET', '/api/announcements'), list = clear($('#annList'));
   if (!items.length) list.append(h('p', { class: 'empty', text: 'اطلاعیهٔ فعالی وجود ندارد.' }));
   for (const a of items) list.append(h('div', { class: 'item' },
-    h('div', { class: 'meta' }, h('span', { class: 'badge ' + (a.keywords.length ? 'info' : 'ok'), text: a.keywords.length ? 'هدفمند: ' + a.keywords.join('، ') : 'عمومی' }), h('span', { text: a.hours_left == null ? 'بدون انقضا' : 'باقی‌مانده: ' + ago(a.hours_left * 3600) })),
+    h('div', { class: 'meta' }, h('span', { class: 'badge ' + (a.keywords.length ? 'info' : 'ok'), text: a.keywords.length ? 'هدفمند: ' + a.keywords.join('، ') : 'عمومی' }), a.exclusive ? h('span', { class: 'badge warn', text: 'فقط اطلاعیه' }) : null, h('span', { text: a.hours_left == null ? 'بدون انقضا' : 'باقی‌مانده: ' + ago(a.hours_left * 3600) })),
     h('pre', { text: a.text }),
     h('div', { class: 'actions' },
       h('button', { type: 'button', class: 'ghost small', text: 'ویرایش', onclick: () => {
-        annEditing = a; $('#annText').value = a.text; $('#annKeys').value = a.keywords.join('، '); $('#annFormTitle').textContent = 'ویرایش اطلاعیه'; $('#annCancel').hidden = false; $('#annSave').textContent = 'ذخیرهٔ تغییرات';
+        annEditing = a; $('#annText').value = a.text; $('#annKeys').value = a.keywords.join('، '); $('#annExclusive').checked = !!a.exclusive; annSyncExclusive(); $('#annFormTitle').textContent = 'ویرایش اطلاعیه'; $('#annCancel').hidden = false; $('#annSave').textContent = 'ذخیرهٔ تغییرات';
         const sel = $('#annHours'); sel.prepend(h('option', { value: 'keep', text: 'نگه‌داشتن مدت فعلی', selected: true })); $('#annText').focus();
       } }),
       h('button', { type: 'button', class: 'ghost small danger', text: 'حذف', onclick: () => guard(null, async () => { if (!(await askConfirm('این اطلاعیه حذف شود؟', { danger: true }))) return; await api('DELETE', '/api/announcements/' + a.id); await loaders.announcements(); }) }))));
@@ -770,7 +937,7 @@ $('#annCancel').addEventListener('click', () => { annReset(); });
 $('#annSave').addEventListener('click', () => guard($('#annSave'), async () => {
   const v = $('#annHours').value;
   const hours = v === 'perm' ? null : v === 'keep' ? annEditing.hours_left : Number(v);
-  const body = { text: $('#annText').value, keywords: $('#annKeys').value.split(/[,،]/), hours };
+  const body = { text: $('#annText').value, keywords: $('#annKeys').value.split(/[,،]/), hours, exclusive: $('#annExclusive').checked && !$('#annExclusive').disabled };
   if (annEditing) await api('PUT', '/api/announcements/' + annEditing.id, body); else await api('POST', '/api/announcements', body);
   toast('اطلاعیه ذخیره شد.'); annReset(); await loaders.announcements();
 }));
@@ -830,6 +997,8 @@ function filterFaqList() {
   }
   $('#faqSearchCount').textContent = q ? nf.format(shown) + ' مورد مطابق' : nf.format(items.length) + ' مورد';
 }
+// پرسش یک خط است؛ کلید Enter خط جدید نمی‌سازد (فیلد پرسش به ارتفاع فیلد پاسخ بزرگ شده است)
+$('#faqQ').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
 $('#faqSearch').addEventListener('input', filterFaqList);
 /* ---------- سوالات نامرتبط ---------- */
 let irrEditing = null, irrItems = [];
@@ -853,6 +1022,44 @@ function irrReplyShow(r) {
 /* ---------- ارزیابی خودکار ---------- */
 let evalTimer = null;
 const evalTime = (ts) => new Intl.DateTimeFormat('fa-IR', { dateStyle: 'short', timeStyle: 'medium' }).format(new Date(ts * 1000));
+// ── اصلاح دسته‌ای مسیر: پرسش‌های انتخاب‌شده (با کادر) به یک دسته می‌روند ──
+const bulkSel = new Set();
+let bulkCategory = '';
+const bulkFaq = h('select', { id: 'bulkFaq', 'aria-label': 'پرسش متداول مقصد' });
+function refreshSelection() {
+  for (const cb of document.querySelectorAll('#evalFailures .bulk-check')) cb.checked = bulkSel.has(cb.dataset.q);
+  bulkRender();
+}
+function bulkRender() {
+  const box = $('#evalBulk');
+  clear(box);
+  box.hidden = bulkSel.size === 0;
+  if (!bulkSel.size) return;
+  const cats = [...new Set(ROUTE_LIST.map((r) => r.category))];
+  const catSel = h('select', { 'aria-label': 'دستهٔ درست', onchange: (e) => {
+    bulkCategory = e.target.value;
+    if (bulkCategory === 'پاسخ از FAQ') loadFaqOptions(bulkFaq, null);
+    bulkRender();
+  } }, h('option', { value: '', text: 'انتخاب دستهٔ درست…' }), ...cats.map((c) => h('option', { value: c, text: c })));
+  catSel.value = bulkCategory;
+  const isFaq = bulkCategory === 'پاسخ از FAQ';
+  bulkFaq.hidden = !isFaq;
+  const apply = h('button', { type: 'button', class: 'primary small', text: 'ثبت مسیر درست برای ' + nf.format(bulkSel.size) + ' پرسش', onclick: (e) => guard(e.currentTarget, async () => {
+    if (!bulkCategory) throw new Error('ابتدا دستهٔ درست را انتخاب کنید.');
+    const body = { texts: [...bulkSel], category: bulkCategory };
+    if (isFaq) {
+      if (!bulkFaq.value) throw new Error('برای «پاسخ از FAQ» یک پرسش متداول انتخاب کنید.');
+      if (bulkFaq.value.startsWith('k:')) body.faq_question = bulkFaq.value.slice(2); else body.faq_id = Number(bulkFaq.value.slice(2));
+    }
+    if (!(await askConfirm('این ' + nf.format(bulkSel.size) + ' پرسش به «' + bulkCategory + '» فرستاده شوند؟ نتیجهٔ مورد انتظارشان عوض می‌شود' + (bulkCategory === 'پاسخ از مدل' || isFaq ? ' و رفتار ربات برای همین متن‌ها هم تغییر می‌کند.' : '.')))) return;
+    const r = await api('POST', '/api/eval/bulk-correct', body);
+    bulkSel.clear(); bulkCategory = '';
+    toast(nf.format(r.count) + ' پرسش اصلاح شد؛ آزمون دوباره اجرا می‌شود.');
+    await loaders.eval();
+  }) });
+  const clearBtn = h('button', { type: 'button', class: 'ghost small', text: 'پاک کردن انتخاب', onclick: () => { bulkSel.clear(); refreshSelection(); } });
+  box.append(h('strong', { text: nf.format(bulkSel.size) + ' پرسش انتخاب شده' }), catSel, bulkFaq, apply, clearBtn);
+}
 // نام فارسی یک مسیر (کد فنی فقط در تولتیپ)
 const routeLabel = (code) => { const r = ROUTE_LIST.find((x) => x.code === code); return r ? r.label : code; };
 // وضعیت بازیابی معنایی در لحظهٔ اجرای آزمون: تا معلوم شود امبدینگ واقعاً به کار رفته یا نه
@@ -900,8 +1107,10 @@ function failureCard(f) {
       toast('مسیر پذیرفته شد؛ آزمون دوباره اجرا می‌شود.');
       await loaders.eval();
     }) }));
+  const pick = h('input', { type: 'checkbox', class: 'bulk-check', 'data-q': f.q, 'aria-label': 'انتخاب برای اصلاح دسته‌ای', checked: bulkSel.has(f.q),
+    onchange: (e) => { if (e.target.checked) bulkSel.add(f.q); else bulkSel.delete(f.q); bulkRender(); } });
   return h('div', { class: 'item eval-fail' },
-    h('div', { class: 'eval-fail-head' }, h('strong', { text: f.q }), h('span', { class: 'badge muted', text: KIND_FA[f.kind] || f.kind })),
+    h('div', { class: 'eval-fail-head' }, h('label', { class: 'eval-select' }, pick, h('strong', { text: f.q })), h('span', { class: 'badge muted', text: KIND_FA[f.kind] || f.kind })),
     h('div', { class: 'eval-reason' }, ...reasons.map((r) => h('p', { text: r }))),
     isAlias ? h('p', { class: 'hint eval-tip', text: 'راه‌حل معمول: این عبارت را در «عبارت‌های مشابه» همین پرسش متداول اضافه کنید.' }) : null,
     h('div', { class: 'eval-compare' },
@@ -963,7 +1172,23 @@ function evalRender(st, routes) {
         h('td', { text: pct(a.faq_ok, a.faq_n) }), h('td', { text: pct(a.hit, a.ret_n) }), h('td', { text: a.ret_n ? nf.format(a.avg_chars) : '—' }))))));
     $('#evalFailCount').textContent = nf.format(rep.failures.length) + (rep.failures_total > rep.failures.length ? '+' : '');
     if (!rep.failures.length) fails.append(h('p', { class: 'empty', text: '✔ همهٔ پرسش‌ها درست‌اند.' }));
-    for (const f of rep.failures) fails.append(failureCard(f));
+    if (rep.groups) {
+      // هر گروه یک علت: جداگانه با توضیح و راه‌حل؛ گروه‌های بزرگ بسته باشند تا صفحه شلوغ نشود
+      const byGroup = {};
+      for (const f of rep.failures) (byGroup[f.group || 'other_route'] = byGroup[f.group || 'other_route'] || []).push(f);
+      for (const g of rep.groups) {
+        const items = byGroup[g.key] || [];
+        fails.append(h('details', { class: 'eval-group', open: items.length <= 4 ? true : null },
+          h('summary', {}, h('strong', { text: g.title }), h('span', { class: 'count soft', text: nf.format(g.count) })),
+          h('p', { class: 'hint', text: g.hint }),
+          items.length > 1 ? h('div', { class: 'eval-group-tools' }, h('button', { type: 'button', class: 'ghost small', text: 'انتخاب همهٔ این گروه (' + nf.format(items.length) + ')',
+            onclick: () => { const all = items.every((f) => bulkSel.has(f.q)); for (const f of items) (all ? bulkSel.delete(f.q) : bulkSel.add(f.q)); refreshSelection(); } })) : null,
+          h('div', { class: 'stack' }, items.map((f) => failureCard(f)))));
+      }
+      if (rep.failures_total > rep.failures.length) fails.append(h('p', { class: 'hint', text: 'نمایش ' + nf.format(rep.failures.length) + ' پرسش از ' + nf.format(rep.failures_total) + '؛ بقیه پس از رفع همین علت‌ها دیده می‌شوند.' }));
+    } else {
+      for (const f of rep.failures) fails.append(failureCard(f));  // نتیجهٔ قدیمی بدون گروه (تا ساخت دوباره)
+    }
   }
   renderAccepted(st.accepted || []);
   const sel = $('#evalRoutes');
@@ -997,6 +1222,8 @@ function evalRender(st, routes) {
     for (const c of passed) done.append(caseCard(c));
     list.append(done);
   }
+  for (const q of [...bulkSel]) if (!rep || !rep.failures.some((f) => f.q === q)) bulkSel.delete(q);  // پرسش‌هایی که دیگر ناموفق نیستند از انتخاب بیرون می‌روند
+  refreshSelection();
   clearTimeout(evalTimer);
   if (running && !$('#sec-eval').hidden) evalTimer = setTimeout(() => guard(null, loaders.eval), 2500);  // تا پایان اجرا نتیجه را تازه می‌کند
 }
@@ -1170,6 +1397,44 @@ function replyApplyFilter() {
   $('#replyNone').hidden = visible > 0;
 }
 $('#replySearch').addEventListener('input', replyApplyFilter);
+// ── اصلاح پاسخ توسط کارشناس: پاسخ درست و رفتار ممنوع برای این پرسش (و پرسش‌های مشابه) ──
+function renderCorrectionForm(r) {
+  const ans = h('textarea', { rows: 4, maxlength: '4000', placeholder: 'پاسخ درستی که ربات باید بدهد…', 'aria-label': 'پاسخ درست' });
+  const forbid = h('input', { type: 'text', maxlength: '600', 'aria-label': 'رفتار ممنوع', placeholder: 'مثلاً: درخواست تماس با پشتیبانی' });
+  forbid.value = String(r.answer || '').slice(0, 300);
+  return h('div', { class: 'correct-box corr-form' },
+    h('p', { class: 'hint', text: 'اگر پاسخ ربات اشتباه است، پاسخ درست را بنویسید. این پاسخ برای همین پیام و پرسش‌های مشابه داده می‌شود؛ رفتار ممنوع به مدل گفته می‌شود و ارجاع اشتباه جای آن را نمی‌گیرد.' }),
+    h('label', { text: 'پاسخ درست' }), ans,
+    h('label', { text: 'رفتار ممنوع (پاسخ اشتباه یا ارجاع؛ اختیاری)' }), forbid,
+    h('div', { class: 'actions' }, h('button', { type: 'button', class: 'primary small', text: 'ثبت اصلاح پاسخ',
+      onclick: (e) => guard(e.currentTarget, async () => {
+        const answer = ans.value.trim();
+        if (!answer) throw new Error('پاسخ درست را بنویسید.');
+        await api('POST', '/api/corrections', { question: $('#testText').value, answer, forbid: forbid.value.trim() });
+        toast('اصلاح پاسخ ثبت شد؛ از این به بعد همین پاسخ داده می‌شود.');
+        await loadCorrections();
+        $('#testBtn').click();
+      }) })));
+}
+async function loadCorrections() {
+  const list = clear($('#corrList'));
+  let items = [];
+  try { items = (await api('GET', '/api/corrections')).items || []; } catch (_) { items = []; }
+  $('#corrNone').hidden = items.length > 0;
+  for (const it of items) {
+    list.append(h('div', { class: 'item corr-item' },
+      h('div', { class: 'meta', text: 'پرسش: ' + String(it.question).slice(0, 160) }),
+      h('div', { class: 'corr-answer', text: 'پاسخ درست: ' + String(it.answer).slice(0, 300) }),
+      it.forbid ? h('div', { class: 'meta', text: 'رفتار ممنوع: ' + String(it.forbid).slice(0, 200) }) : null,
+      h('div', { class: 'actions' }, h('button', { type: 'button', class: 'ghost small', text: 'حذف اصلاح',
+        onclick: (e) => guard(e.currentTarget, async () => {
+          await api('POST', '/api/corrections/remove', { id: it.id });
+          toast('اصلاح حذف شد؛ پاسخ قبلی دوباره اعمال می‌شود.');
+          await loadCorrections();
+        }) }))));
+  }
+}
+loaders.tester = loadCorrections;
 loaders.replies = async () => {
   const items = (await api('GET', '/api/replies')).items;
   const groups = [...new Set(items.map((i) => i.group))];
@@ -1190,7 +1455,25 @@ loaders.replies = async () => {
   }
   replyApplyFilter();
 };
+/* پیام‌های مبهم: متن درخواست جزئیات (پاسخ ثابت «model.clarify») */
+async function clarLoad() {
+  const items = (await api('GET', '/api/replies')).items || [];
+  const it = items.find((i) => i.key === 'model.clarify');
+  $('#clarText').value = it ? it.text : '';
+}
+$('#clarSave').addEventListener('click', () => guard($('#clarSave'), async () => {
+  try { await api('PUT', '/api/replies/model.clarify', { text: $('#clarText').value }); }
+  catch (err) { return setFieldError($('#clarText'), err.message); }
+  toast('متن درخواست جزئیات ذخیره شد.');
+}));
+$('#clarReset').addEventListener('click', () => guard($('#clarReset'), async () => {
+  if (!(await askConfirm('این متن به پیش‌فرض برگردد؟'))) return;
+  await api('POST', '/api/replies/model.clarify/reset', {});
+  await clarLoad();
+  toast('متن پیش‌فرض بازگردانده شد.');
+}));
 loaders.irrelevant = async () => {
+  clarLoad().catch(() => {});
   irrReplyShow(await api('GET', '/api/irrelevant/reply'));
   const r = await api('GET', '/api/irrelevant');
   irrItems = r.items; $('#irrRestore').hidden = !r.missing_defaults;
@@ -1473,10 +1756,30 @@ $('#kbAddApply').addEventListener('click', () => guard($('#kbAddApply'), async (
 
 // از متن خام: پیشنهاد عنوان، جای قرارگیری و پیش‌نویس؛ کارشناس بازبینی و سپس پیش‌نمایش/افزودن می‌کند
 let kbImportTarget = '';
+function kbFileBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || '').split(',', 2)[1] || '');
+    reader.onerror = () => reject(new Error('خواندن فایل Word ممکن نشد.'));
+    reader.readAsDataURL(file);
+  });
+}
 $('#kbImportSuggest').addEventListener('click', () => guard($('#kbImportSuggest'), async () => {
   const file = $('#kbImportFile').files[0];
-  const raw = file ? await file.text() : $('#kbImportRaw').value;
-  if (!raw.trim()) throw new Error('فایل یا متن خام را وارد کنید.');
+  if (file && file.size > 6_000_000) throw new Error('حجم فایل بیش از ۶ مگابایت است.');
+  const isDocx = file && /\.docx$/i.test(file.name);
+  const raw = file && !isDocx ? await file.text() : $('#kbImportRaw').value;
+  if (!file && !raw.trim()) throw new Error('فایل یا متن خام را وارد کنید.');
+  if (file && isDocx) {
+    const r = await api('POST', '/api/knowledge/import/suggest', { filename: file.name, data: await kbFileBase64(file) });
+    $('#kbAddTitle').value = r.title;
+    $('#kbAddBody').value = r.draft;
+    kbImportTarget = r.target.kind === 'service' ? r.target.title : '';
+    const where = kbImportTarget ? 'داخل سرویس «' + kbImportTarget + '»' : 'به‌عنوان بخش جدید';
+    const warn = r.masked_count ? ' · ' + nf.format(r.masked_count) + ' مقدار حساس یا شخصی ماسک شد (' + r.findings.join('، ') + ')' : '';
+    $('#kbImportNote').textContent = 'فایل Word خوانده شد · ' + where + ' · اطمینان تطبیق: ' + (r.level || 'نامشخص') + warn + '. پیش‌نویس را بازبینی کنید و سپس «پیش‌نمایش» را بزنید.';
+    return;
+  }
   const r = await api('POST', '/api/knowledge/import/suggest', { text: raw, filename: file ? file.name : '' });
   $('#kbAddTitle').value = r.title;
   $('#kbAddBody').value = r.draft;
@@ -1626,36 +1929,14 @@ $('#memClear').addEventListener('click', (e) => guard(e.currentTarget, async () 
 
 /* ---------- گفتگوها (فهرست گفتگوها + ترد پیام‌ها + پروفایل، ادغام لاگ پیام‌ها و فهرست کاربران) ---------- */
 const chatState = { offset: 0, limit: 30, total: 0, totalMessages: 0, items: [], blockMap: {}, selected: null };
-const filtersQS = () => new URLSearchParams({ q: $('#fq').value, status: $('#fstatus').value, date_from: $('#ffrom').value, date_to: $('#fto').value });
+const filtersQS = () => new URLSearchParams({ q: $('#fq').value, status: $('#fstatus').value, date_from: $('#ffrom').value, date_to: $('#fto').value, support_only: $('#fsupport').getAttribute('aria-pressed') === 'true' ? '1' : '' });
 // رنگ ثابت برای هر کاربر (بر پایهٔ شناسه‌اش)؛ همان کاربر همیشه همان رنگ را دارد
 const userHue = (id) => { let x = 0; for (const ch of String(id || '')) x = (x * 31 + ch.charCodeAt(0)) % 360; return x; };
 const userLabel = (u) => u.user_name || (u.username ? '\u2066@' + u.username + '\u2069' : u.chat_id);
-// عکس پروفایل بله: اگر بله عکسی داشته باشد نمایش داده می‌شود؛ وگرنه جایگاه آن کاملاً پنهان می‌ماند (بدون حرف اول نام)
-const avatarCache = new Map();
-function avatarOf(chatId) {
-  const id = String(chatId);
-  if (!/^-?\d+$/.test(id)) return Promise.resolve(null);  // گفتگوهای غیرعددی (مثلاً وب) عکس بله ندارند
-  if (!avatarCache.has(id)) avatarCache.set(id, api('GET', '/api/users/' + encodeURIComponent(id) + '/avatar').then((r) => r.photo || null, () => null));
-  return avatarCache.get(id);
-}
-// جایگاه عکس: در فهرست، سربرگ و پروفایل همان کاربر؛ تا وقتی عکس نرسیده پنهان است
-const avatarSlot = (chatId, sizeClass) => {
-  const el = h('span', { class: 'chat-avatar' + (sizeClass ? ' ' + sizeClass : ''), hidden: true });
-  el.dataset.avatarSlot = String(chatId);
-  return el;
-};
-function fillAvatars(chatId) {
-  avatarOf(chatId).then((src) => {
-    if (!src) return;
-    for (const slot of document.querySelectorAll('[data-avatar-slot="' + String(chatId) + '"]')) {
-      clear(slot).append(h('img', { src, alt: '' }));
-      slot.hidden = false;
-    }
-  }).catch(() => {});
-}
 // آیکون‌های گفتگوها (مسیر SVG همان سبک بقیهٔ پنل: خط‌چین ۲۴×۲۴)
 const CHAT_ICON = {
   support: 'M4 13v-2a8 8 0 0 1 16 0v2M4 13h3v5H4v-5Zm16 0h-3v5h3v-5Zm-7 5v1a2 2 0 0 1-2 2h-1',
+  bot: 'M8 9V7a4 4 0 0 1 8 0v2M6 9h12v9H6V9Zm3 4h.01M15 13h.01M10 17h4',
   shield: 'M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z',
   ban: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm-6.4-3.6 12.8-12.8',
 };
@@ -1677,15 +1958,17 @@ function makeSupportToggle(chatId, items, opts = {}) {
   const apply = async (list) => {
     const found = (list || (await api('GET', '/api/support/users')).items).find((x) => x.chat_id === String(chatId));
     inList = !!found; box.checked = inList;
+    if (typeof opts.onChange === 'function') opts.onChange(inList);  // تگ «با ربات / در دست اپراتور» پروفایل هم‌زمان به‌روز شود
     const src = found ? (found.source === 'manual' ? 'دستی' : 'خودکار پس از ارجاع') : '';
     if (opts.compact) note.textContent = found ? '(' + src + ')' : '';
-    else note.textContent = found ? 'پاسخ‌ها توسط اپراتور · ' + src : 'پاسخ خودکار ربات';
+    else note.textContent = found ? 'پاسخ‌ها توسط کارشناس · ' + src : 'پاسخ خودکار ربات';
   };
   box.addEventListener('change', () => guard(box, async () => {
     if (box.checked && !inList) await api('POST', '/api/support/users', { chat_id: String(chatId), name: '' });
     if (!box.checked && inList) await api('DELETE', '/api/support/users/' + encodeURIComponent(String(chatId)));
     toast(box.checked ? 'حالت پشتیبان فعال شد؛ پیام‌های این کاربر به پشتیبان می‌رود.' : 'حالت پشتیبان خاموش شد.');
     await apply();
+    loadChatList(true).catch(() => {});  // فهرست گفتگوها (نشان کارشناس) همان لحظه به‌روز شود
   }));
   apply(items).catch(() => {});
   if (opts.compact) return h('label', { class: 'check support-toggle' }, box, ' حالت پشتیبان ', note);
@@ -1716,16 +1999,15 @@ async function loadChatList(keepSelection) {
   let stillThere = false;
   for (const u of d.items) {
     if (chatState.selected === u.chat_id) stillThere = true;
-    const row = h('button', { type: 'button', class: 'chat-row' + (chatState.selected === u.chat_id ? ' active' : ''), 'data-chat-id': u.chat_id, onclick: () => switchChat(u.chat_id) },
-      avatarSlot(u.chat_id, ''),
+    const isActive = chatState.selected === u.chat_id;
+    const row = h('button', { type: 'button', class: 'chat-row' + (isActive ? ' active' : ''), 'data-chat-id': u.chat_id, 'aria-current': isActive ? 'true' : null, onclick: () => switchChat(u.chat_id) },
       h('span', { class: 'chat-row-meta' }, h('strong', { text: userLabel(u) }), h('span', { class: 'preview', text: u.last_question || u.last_answer || '—' })),
       h('span', { class: 'chat-row-end' },
-        h('span', { class: 'chat-row-when', text: u.last_ts ? ago(Math.max(0, (Date.now() - new Date(u.last_ts).getTime()) / 1000)) : '' }),
-        u.escalated ? h('span', { class: 'esc-dot', title: 'ارجاع به کارشناس', role: 'img', 'aria-label': 'ارجاع به کارشناس' }) : null));
+        h('span', { class: 'chat-row-when', text: u.last_ts ? agoChat(Math.max(0, (Date.now() - new Date(u.last_ts).getTime()) / 1000)) : '' }),
+        u.in_support ? h('span', { class: 'row-support', title: 'در دست کارشناس', 'aria-label': 'در دست کارشناس' }, svgIcon(CHAT_ICON.support)) : null));
     row.style.setProperty('--u', String(userHue(u.chat_id)));
     box.append(row);
   }
-  for (const u of d.items) fillAvatars(u.chat_id);
   const from = d.total ? d.offset + 1 : 0, to = Math.min(d.total, d.offset + d.items.length);
   $('#inboxMessages').textContent = nf.format(chatState.totalMessages);
   $('#inboxUsers').textContent = nf.format(chatState.total);
@@ -1748,13 +2030,18 @@ $('#chatThreadBody').addEventListener('scroll', (e) => { threadView.stick = isNe
 const OPERATOR_ROUTES = ['referral.expert_reply', 'referral.expert_file'];
 const clockOf = (d) => toFa(pad(d.getHours()) + ':' + pad(d.getMinutes()));
 function userBubble(r, chatId) {
-  const b = h('div', { class: 'bubble user', text: r.question });
+  const image = r.media_src ? h('img', {
+    class: 'chat-user-image', src: r.media_src,
+    alt: 'تصویر ارسال‌شده توسط کاربر', loading: 'lazy'
+  }) : null;
+  const caption = r.question && r.question !== '[تصویر]' ? h('div', { class: 'chat-user-caption', text: r.question }) : null;
+  const b = h('div', { class: 'bubble user' }, image, caption || (!image ? r.question : null));
   b.style.setProperty('--u', String(userHue(chatId)));
   return b;
 }
 function answerBubble(r, who) {
   const extra = r.tok_in != null ? [h('span', { class: 'hint', text: 'توکن: ' + nf.format(r.tok_in) + ' / ' + nf.format(r.tok_out || 0) })] : [];
-  const acts = logActions(r);
+  const acts = logActions(r, who);
   const head = who === 'operator'
     ? h('small', {}, h('span', { class: 'badge ok', text: 'کارشناس' }), r.answered_by ? ' · ' + r.answered_by : '')
     : h('small', {}, h('span', { class: 'badge ' + statusClass(r.status, r.route), text: (r.status || '').split(' | ')[0] }), r.answered_by ? ' · ' + r.answered_by : '');
@@ -1792,7 +2079,11 @@ function renderThreadItems(body, items) {
 // انتخاب یک گفتگو از فهرست: هایلایت ردیف + ترد پیام‌ها (به آخرین پیام) + پروفایل؛ با opts.focus فرم پاسخ فوکوس می‌گیرد
 async function selectChat(chatId, opts = {}) {
   chatState.selected = chatId;
-  for (const row of $('#chatListBody').querySelectorAll('.chat-row')) row.classList.toggle('active', row.dataset.chatId === chatId);
+  for (const row of $('#chatListBody').querySelectorAll('.chat-row')) {
+    const on = row.dataset.chatId === chatId;
+    row.classList.toggle('active', on);
+    if (on) row.setAttribute('aria-current', 'true'); else row.removeAttribute('aria-current');
+  }
   if (!chatId) {
     clear($('#chatThreadBody')).append(h('p', { class: 'empty chat-empty', text: 'گفتگویی برای نمایش نیست.' }));
     $('#chatReplyForm').hidden = true;
@@ -1812,13 +2103,34 @@ async function switchChat(chatId) {
 // ستون وسط: سربرگ وضعیت + ترد پیام‌ها + فرم پاسخ.
 // opts.silent: تازه‌سازی پس‌زمینه (بی‌صدا؛ خطا نشان داده نمی‌شود و فرم دست‌نخورده می‌ماند)
 // opts.toBottom: به آخرین پیام برو (پس از انتخاب گفتگو یا ارسال)؛ opts.resetForm: پاک‌کردن متن فرم (پیش‌فرض: بله)
+let lastThreadChatId = null, lastThreadSig = null;
+const threadRowsSig = (rows) => JSON.stringify(rows.map((r) => [r.ts, r.question, r.answer, r.route, r.status, r.answered_by, r.media_file_id]));
+let threadImageUrls = [];
+async function loadThreadImages(rows, chatId) {
+  const imageRows = rows.filter((r) => r.media_file_id);
+  const loaded = await Promise.all(imageRows.map(async (r) => {
+    try {
+      const response = await api('GET', '/api/conversation/' + encodeURIComponent(chatId) + '/image/' + encodeURIComponent(r.id));
+      r.media_src = URL.createObjectURL(await response.blob());
+      return r.media_src;
+    } catch (_) {
+      return null;
+    }
+  }));
+  return loaded.filter(Boolean);
+}
 async function renderChatThread(chatId, opts = {}) {
   const run = async () => {
     const rows = await api('GET', '/api/conversation/' + encodeURIComponent(chatId));
     if (chatState.selected !== chatId) return;  // در این فاصله گفتگوی دیگری انتخاب شده است
+    const sig = threadRowsSig(rows);
+    if (opts.silent && chatId === lastThreadChatId && sig === lastThreadSig) return;  // تازه‌سازی پس‌زمینه و بدون تغییر: ترد بازسازی نمی‌شود
+    lastThreadChatId = chatId; lastThreadSig = sig;
     const body = $('#chatThreadBody');
     const keepTop = body.scrollTop;
     const toBottom = !!opts.toBottom || threadView.stick;
+    for (const url of threadImageUrls) URL.revokeObjectURL(url);
+    threadImageUrls = await loadThreadImages(rows, chatId);
     clear(body);
     if (!rows.length) body.append(h('p', { class: 'empty', text: 'پیامی ثبت نشده است.' }));
     else renderThreadItems(body, threadItems(rows, chatId));
@@ -1865,7 +2177,7 @@ function noteSection(chatId, note) {
   const meta = h('p', { class: 'hint note-meta' });
   const setMeta = (updated) => { meta.textContent = updated ? 'آخرین ویرایش: ' + fmtIso(updated) : 'هنوز یادداشتی ثبت نشده است.'; };
   setMeta(note.updated);
-  const save = h('button', { type: 'button', class: 'primary small', text: 'ذخیرهٔ یادداشت' });
+  const save = h('button', { type: 'button', class: 'ghost small', text: 'ذخیرهٔ یادداشت' });
   save.addEventListener('click', () => guard(save, async () => {
     const r = await api('PUT', '/api/users/' + encodeURIComponent(chatId) + '/note', { text: ta.value });
     ta.value = r.note; ta.dataset.saved = r.note; setMeta(r.updated);
@@ -1883,31 +2195,49 @@ async function renderChatProfile() {
   if (!item) return;
   const bl = chatState.blockMap[item.chat_id];
   const numericId = /^-?\d+$/.test(String(item.chat_id));
-  const [supportItems, stats, note] = await Promise.all([
+  const [supportItems, userStats, note] = await Promise.all([
     api('GET', '/api/support/users').then((d) => d.items).catch(() => []),
-    api('GET', '/api/users/' + encodeURIComponent(item.chat_id) + '/stats').then((d) => d.by_category).catch(() => ({})),
+    api('GET', '/api/users/' + encodeURIComponent(item.chat_id) + '/stats').catch(() => ({ by_category: {}, satisfaction: null })),
     numericId ? api('GET', '/api/users/' + encodeURIComponent(item.chat_id) + '/note').catch(() => undefined) : Promise.resolve(null),
   ]);
   const support = supportItems.find((x) => x.chat_id === item.chat_id) || null;
-  const avatar = avatarSlot(item.chat_id, 'chat-avatar-lg');
   const statusChip = bl
     ? h('span', { class: 'badge danger', text: bl.permanent ? 'بلاک دائم' : 'بلاک تا ' + bl.until })
     : h('span', { class: 'badge ok', text: 'فعال' });
-  const replyChip = support ? h('span', { class: 'badge warn', text: 'در دست اپراتور' }) : h('span', { class: 'badge muted', text: 'با ربات' });
-  box.append(
-    avatar,
+  const replyChip = support
+    ? h('span', { class: 'badge reply-staff' }, svgIcon(CHAT_ICON.support), ' در دست کارشناس')
+    : h('span', { class: 'badge reply-bot' }, svgIcon(CHAT_ICON.bot), ' با ربات');
+  const staffChip = item.is_staff ? h('span', { class: 'badge ok', text: 'حساب کارشناس' }) : null;
+  // کلید «حالت پشتیبان» همین تگ را هم زنده به‌روز می‌کند (بدون رندر دوبارهٔ کل ستون)
+  const setReplyChip = (on) => { replyChip.className = on ? 'badge reply-staff' : 'badge reply-bot'; replyChip.replaceChildren(svgIcon(on ? CHAT_ICON.support : CHAT_ICON.bot), document.createTextNode(on ? ' در دست کارشناس' : ' با ربات')); };
+  box.append(...[  // filter(Boolean): append(null) در DOM متنِ «null» می‌نویسد؛ المان‌های ناموجود باید حذف شوند
     h('h3', { class: 'chat-profile-name', text: item.user_name || 'کاربر' }),
     item.username ? h('p', { class: 'hint chat-profile-username', text: '\u2066@' + item.username + '\u2069' }) : null,
-    h('div', { class: 'chat-chips' }, statusChip, replyChip),
+    h('div', { class: 'chat-chips' }, statusChip, replyChip, staffChip),
     h('dl', { class: 'chat-profile-kv' },
-      kvRow('چت‌آی‌دی', item.chat_id, true),
-      kvRow('تعداد پیام‌ها', nf.format(item.conversations)),
-      kvRow('توکن مصرفی', nf.format(item.tokens))),
-    h('div', { class: 'chat-profile-stats' }, h('h4', { text: 'آمار پاسخ‌ها' }), miniBarChart(stats)),
+      h('div', { class: 'chat-kv-pair' },
+        h('div', { class: 'chat-kv-row' }, h('dt', { text: 'تعداد پیام‌ها' }), h('dd', { text: nf.format(item.conversations) })),
+        h('div', { class: 'chat-kv-row' }, h('dt', { text: 'توکن مصرفی' }), h('dd', { text: nf.format(item.tokens) })))),
+    h('div', { class: 'chat-profile-stats' }, h('h4', { text: 'آمار پاسخ‌ها' }), miniBarChart(userStats.by_category || {})),
+    ratingCard(userStats.satisfaction),
     numericId ? noteSection(item.chat_id, note) : null,
-    /^\d+$/.test(item.chat_id) ? makeSupportToggle(item.chat_id, supportItems) : null,
-    blockSection(item, bl));
-  fillAvatars(item.chat_id);
+    /^\d+$/.test(item.chat_id) ? makeSupportToggle(item.chat_id, supportItems, { onChange: setReplyChip }) : null,
+    blockSection(item, bl)].filter(Boolean));
+}
+
+// کارت امتیاز کاربر به ربات (دستور /rate، فقط یک‌بار برای هر کاربر)
+const RATING_LABELS = ['خیلی ضعیف', 'ضعیف', 'متوسط', 'خوب', 'عالی'];
+function ratingCard(given) {
+  const head = h('h4', { text: 'امتیاز کاربر به ربات' });
+  if (!given) return h('div', { class: 'chat-rating empty-rating' }, head, h('p', { class: 'hint', text: 'این کاربر هنوز امتیازی ثبت نکرده است (با دستور /rate امتیاز می‌دهد).' }));
+  const r = Math.max(1, Math.min(5, Number(given.rating) || 1));
+  const tone = r >= 4 ? 'good' : r === 3 ? 'mid' : 'low';
+  return h('div', { class: 'chat-rating rating-' + tone },
+    head,
+    h('div', { class: 'rating-row' },
+      h('span', { class: 'rating-stars', role: 'img', 'aria-label': nf.format(r) + ' از ۵', text: '★'.repeat(r) + '☆'.repeat(5 - r) }),
+      h('strong', { class: 'rating-num', text: nf.format(r) + ' از ۵' })),
+    h('p', { class: 'hint', text: RATING_LABELS[r - 1] + ' · ثبت‌شده در ' + new Date(given.ts * 1000).toLocaleDateString('fa-IR') }));
 }
 
 // بلاک/رفع بلاک کاربر. بلاک کردن با کارت تأیید درون‌ستون انجام می‌شود (مدت و دلیل اختیاری همان‌جا)،
@@ -1947,7 +2277,7 @@ function blockConfirmCard(item, onCancel) {
   return h('div', { class: 'block-confirm', role: 'group', 'aria-label': 'تأیید بلاک کاربر' },
     h('p', {}, 'کاربر ', h('b', { text: item.user_name || item.chat_id }), ' دیگر نمی‌تواند به ربات پیام دهد. ادامه می‌دهید؟'),
     h('label', { for: 'blockDuration' }, 'مدت بلاک'), sel,
-    h('label', { for: 'blockReason' }, 'دلیل (اختیاری)'), reason,
+    h('label', { for: 'blockReason' }, 'دلیل (اختیاری؛ همین متن برای کاربر نمایش داده می‌شود)'), reason,
     h('div', { class: 'actions' }, cancel, ok));
 }
 
@@ -2011,6 +2341,8 @@ function attachJalaliPicker(input) {
 attachJalaliPicker($('#ffrom')); attachJalaliPicker($('#fto'));
 // فیلترهای فهرست گفتگوها: هر تغییر فهرست را از ابتدا می‌خواند؛ جست‌وجوی متنی کمی صبر می‌کند تا هر حرف درخواست نفرستد
 let rangeCustomOn = false;
+// فیلدهای تاریخ فقط وقتی «بازه دلخواه» فعال است دیده می‌شوند؛ در بازه‌های آماده مقدار در پس‌زمینه ست می‌شود
+function setCustomDateVisible(on) { $('#ffromWrap').hidden = !on; $('#ftoWrap').hidden = !on; $('#dateSep').hidden = !on; }
 const applyChatFilters = () => { chatState.offset = 0; chatState.selected = null; return guard(null, () => loadChatList(false)); };
 // دکمه‌های بازه: اگر تاریخ‌ها با یک بازهٔ آماده برابر باشند همان دکمه فعال نشان داده می‌شود
 function syncRangeButtons() {
@@ -2018,15 +2350,29 @@ function syncRangeButtons() {
   const today = toEn(todayJalali()), week = toEn(todayJalali(-6));
   const on = { rangeToday: cur === today + '|' + today, range7: cur === week + '|' + today, rangeCustom: rangeCustomOn || (cur !== '|' && cur !== today + '|' + today && cur !== week + '|' + today) };
   for (const id of Object.keys(on)) $('#' + id).setAttribute('aria-pressed', on[id] ? 'true' : 'false');
+  setCustomDateVisible(on.rangeCustom);
 }
 let chatSearchTimer = null;
 $('#logFilters').addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(chatSearchTimer); applyChatFilters(); });
 $('#fq').addEventListener('input', () => { clearTimeout(chatSearchTimer); chatSearchTimer = setTimeout(applyChatFilters, 350); });
 $('#fstatus').addEventListener('change', applyChatFilters);
+$('#fsupport').addEventListener('click', () => { const on = $('#fsupport').getAttribute('aria-pressed') === 'true'; $('#fsupport').setAttribute('aria-pressed', on ? 'false' : 'true'); applyChatFilters(); });
 $('#ffrom').addEventListener('change', () => { rangeCustomOn = false; applyChatFilters(); });
 $('#fto').addEventListener('change', () => { rangeCustomOn = false; applyChatFilters(); });
-$('#rangeToday').addEventListener('click', () => { rangeCustomOn = false; $('#ffrom').value = todayJalali(); $('#fto').value = todayJalali(); applyChatFilters(); });
-$('#range7').addEventListener('click', () => { rangeCustomOn = false; $('#ffrom').value = todayJalali(-6); $('#fto').value = todayJalali(); applyChatFilters(); });
+$('#rangeToday').addEventListener('click', () => {
+  rangeCustomOn = false;
+  const wasOn = $('#rangeToday').getAttribute('aria-pressed') === 'true';  // کلیک دوباره = خاموش‌کردن فیلتر و جست‌وجو بدون تاریخ
+  $('#ffrom').value = wasOn ? '' : todayJalali();
+  $('#fto').value = wasOn ? '' : todayJalali();
+  applyChatFilters();
+});
+$('#range7').addEventListener('click', () => {
+  rangeCustomOn = false;
+  const wasOn = $('#range7').getAttribute('aria-pressed') === 'true';  // کلیک دوباره = خاموش‌کردن فیلتر و جست‌وجو بدون تاریخ
+  $('#ffrom').value = wasOn ? '' : todayJalali(-6);
+  $('#fto').value = wasOn ? '' : todayJalali();
+  applyChatFilters();
+});
 $('#rangeCustom').addEventListener('click', () => { rangeCustomOn = true; syncRangeButtons(); $('#ffrom').focus(); });  // فوکوس، تقویم شمسی را باز می‌کند
 $('#logRefresh').addEventListener('click', (e) => guard(e.currentTarget, () => loadChatList(true)));
 $('#logPrev').addEventListener('click', () => { chatState.offset = Math.max(0, chatState.offset - chatState.limit); chatState.selected = null; guard(null, () => loadChatList(false)); });
@@ -2038,12 +2384,44 @@ $('#chatReplyForm').addEventListener('submit', (e) => {
     clearFieldError($('#chatReplyText'));
     const text = $('#chatReplyText').value.trim();
     if (!text) return setFieldError($('#chatReplyText'), 'متن پاسخ را وارد کنید.');
-    await api('POST', '/api/users/' + encodeURIComponent(chat) + '/message', { text });
-    toast('پیام به کاربر ارسال شد.');
+    const sent = await api('POST', '/api/users/' + encodeURIComponent(chat) + '/message', { text });
+    toast(sent.released ? 'پیام ارسال شد؛ کاربر به حالت پاسخ خودکار ربات برگشت.' : 'پیام به کاربر ارسال شد.');
+    refreshHealth();  // شمارندهٔ منتظر کارشناس منو و داشبورد همان لحظه به‌روز شود (پیش از بازسازی صفحه، تا خطای نمایش جلویش را نگیرد)
     await renderChatThread(chat, { toBottom: true });
     await loadChatList(true);
   });
 });
+// ارسال فایل برای کاربر از صفحه گفتگوها؛ متن کادر پیام (اگر باشد) به‌عنوان توضیح فایل می‌رود
+const FILE_UI_MAX = 15 * 1024 * 1024;
+function readFileBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+    reader.onerror = () => reject(new Error('خواندن فایل ناموفق بود.'));
+    reader.readAsDataURL(file);
+  });
+}
+$('#chatAttach').addEventListener('click', () => $('#chatFileInput').click());
+$('#chatFileInput').addEventListener('change', (e) => {
+  const input = e.currentTarget;
+  const file = input.files && input.files[0];
+  input.value = '';
+  if (!file) return;
+  const chat = chatState.selected;
+  if (!chat) { toast('ابتدا یک گفتگو را انتخاب کنید.'); return; }
+  if (file.size > FILE_UI_MAX) { toast('حجم فایل بیش از ۱۵ مگابایت است.'); return; }
+  guard($('#chatAttach'), async () => {
+    const data = await readFileBase64(file);
+    const text = $('#chatReplyText').value.trim();
+    const sentFile = await api('POST', '/api/users/' + encodeURIComponent(chat) + '/file', { filename: file.name, data, text });
+    $('#chatReplyText').value = '';
+    toast(sentFile.released ? 'فایل ارسال شد؛ کاربر به حالت پاسخ خودکار ربات برگشت.' : 'فایل برای کاربر ارسال شد.');
+    refreshHealth();
+    await renderChatThread(chat, { toBottom: true });
+    await loadChatList(true);
+  });
+});
+
 $('#chatReplyImprove').addEventListener('click', () => {
   clearFieldError($('#chatReplyText'));
   if (!$('#chatReplyText').value.trim()) return setFieldError($('#chatReplyText'), 'ابتدا متن پاسخ را بنویسید.');
@@ -2062,14 +2440,21 @@ $('#logExport').addEventListener('click', () => guard($('#logExport'), async () 
 /* ---------- میانبرهای اصلاح در لاگ ---------- */
 const logRouteName = (code) => (ROUTE_META[code] && ROUTE_META[code].label) || code;  // برچسب از رجیستری مسیرها (بی‌نیاز از بخش آزمون)
 // هر پاسخ گفتگو: «ساخت پرسش متداول» از همان پرسش و پاسخ؛ برای پاسخ‌های FAQ و پاسخ آماده، میانبر ویرایش همان مورد.
-function logActions(r) {
+function logActions(r, who) {
   const out = [];
   if (r.question) out.push(h('button', { type: 'button', class: 'ghost small', text: 'ساخت پرسش متداول', onclick: (e) => guard(e.currentTarget, () => openFaqFromExchange(r.question, r.answer)) }));
-  if (r.route === 'faq.direct') out.push(h('button', { type: 'button', class: 'primary small', text: 'اصلاح پرسش متداول این پاسخ', onclick: (e) => guard(e.currentTarget, () => fixLoggedFaq(r)) }));
-  if (r.route === 'faq.custom') out.push(h('button', { type: 'button', class: 'primary small', text: 'اصلاح پاسخ آماده این پاسخ', onclick: (e) => guard(e.currentTarget, () => fixLoggedCustom(r)) }));
+  if (r.route === 'faq.direct') out.push(h('button', { type: 'button', class: 'ghost small', text: 'اصلاح پرسش متداول این پاسخ', onclick: (e) => guard(e.currentTarget, () => fixLoggedFaq(r)) }));
+  if (r.route === 'faq.custom') out.push(h('button', { type: 'button', class: 'ghost small', text: 'اصلاح پاسخ آماده این پاسخ', onclick: (e) => guard(e.currentTarget, () => fixLoggedCustom(r)) }));
+  if (who === 'bot' && r.question) out.push(h('button', { type: 'button', class: 'ghost small', text: 'اصلاح مسیر', title: 'این پیام را در «آزمایش پیام» باز می‌کند تا مسیر درست را ثبت کنید', onclick: (e) => guard(e.currentTarget, () => openRouteFixFromExchange(r.question)) }));
   return out;
 }
 // پرسش کاربر و پاسخ همین گفتگو در فرم «پرسش متداول» جدید قرار می‌گیرد؛ قبل از ذخیره بازبینی می‌شود
+// همین پیام کاربر را در «آزمایش پیام» باز و بلافاصله بررسی می‌کند تا مسیر درست از همان‌جا ثبت شود
+async function openRouteFixFromExchange(question) {
+  await showSection('tester');
+  $('#testText').value = String(question || '').slice(0, 1000);
+  $('#testBtn').click();
+}
 async function openFaqFromExchange(question, answer) {
   await showSection('faqs');
   faqReset();
@@ -2260,8 +2645,12 @@ const TUNE_GROUPS = [
     ['passage_chars', 'طول پاراگراف (کاراکتر)', 'number', 300, 6000, 50, 'با تغییر آن، پاراگراف‌ها دوباره ساخته می‌شوند.'],
     ['common_max_section_chars', 'سقف بخش عمومیِ همیشه‌ارسالی (کاراکتر)', 'number', 0, 20000, 100, 'بخش‌های «## …» قسمت عمومی مستندات که بلندتر از این‌اند، فقط وقتی مرتبط‌اند به مدل می‌روند (کم‌کردن حجم و هزینهٔ هر پیام). ۰ = همهٔ بخش عمومی همیشه ارسال شود.'],
   ]],
+  ['مدل‌ها', [
+    ['llm_model', 'مدل پاسخ', 'model:chat', 0, 120, 0, 'مدلی که پاسخ کاربران را می‌سازد (مثلاً gpt-4o-mini). نام را بنویسید یا با «دریافت فهرست مدل‌ها» از فهرست سرویس انتخاب کنید. مدل باید با آدرس سرویس و توکن فعال سازگار باشد.'],
+    ['embed_model', 'مدل امبدینگ', 'model:embedding', 0, 120, 0, 'مدل بازیابی معنایی (مثلاً cohere.embed-multilingual-v3). با تغییر آن، بردار مستندات در پس‌زمینه دوباره ساخته می‌شود (در صورت روشن‌بودن امبدینگ).'],
+  ]],
   ['بازیابی معنایی (امبدینگ)', [
-    ['embed_enabled', 'ترکیب BM25 با بازیابی معنایی', 'checkbox', 0, 0, 0, 'بخش‌های هم‌معنا را هم پیدا می‌کند (مدل cohere.embed-multilingual-v3 از AvalAI). نیاز به کلید LLM_API_KEY دارد؛ اگر سرویس خطا بدهد یا کند باشد، خودکار به BM25 برمی‌گردد.'],
+    ['embed_enabled', 'ترکیب BM25 با بازیابی معنایی', 'checkbox', 0, 0, 0, 'بخش‌های هم‌معنا را هم پیدا می‌کند (با «مدل امبدینگ» بالا). نیاز به توکن فعال دارد؛ اگر سرویس خطا بدهد یا کند باشد، خودکار به BM25 برمی‌گردد.'],
   ]],
   ['گفتگو و خروجی مدل', [
     ['max_history', 'پیام‌های قبلی گفتگو', 'number', 1, 20, 1, '۴ = دو رفت‌وبرگشت.'],
@@ -2286,30 +2675,162 @@ const TUNE_GROUPS = [
 let tuneInputs = {}, tuneDefaults = {};
 const tuneFmt = (v) => (typeof v === 'boolean' ? (v ? 'روشن' : 'خاموش') : String(v));
 function tuneRender(values) {
+  closePick();
   const root = clear($('#tuneForm')); tuneInputs = {};
   for (const [title, fields] of TUNE_GROUPS) {
     const grid = h('div', { class: 'tune-grid' });
     for (const [key, label, type, min, max, step, hint] of fields) {
       const id = 'tune_' + key;
-      const input = type === 'checkbox'
+      const isModel = type.startsWith('model:');
+      const picker = isModel ? modelPicker(id, values[key], max) : null;
+      const input = picker ? picker.input : type === 'checkbox'
         ? h('input', { type: 'checkbox', id, checked: !!values[key] })
         : h('input', { type: type === 'text' ? 'text' : 'number', id, value: values[key], min: type === 'number' ? min : null, max: type === 'number' ? max : null, step: type === 'number' ? step : null, maxlength: type === 'text' ? max : null, inputmode: type === 'number' ? 'decimal' : null });
       tuneInputs[key] = [input, type];
-      grid.append(h('div', { class: 'tune-field' }, h('label', { for: id, text: label }), input, h('small', { text: (hint ? hint + ' ' : '') + 'پیش‌فرض: ' + tuneFmt(tuneDefaults[key]) })));
+      grid.append(h('div', { class: 'tune-field' }, h('label', { for: id, text: label }), picker ? picker.wrap : input, h('small', { text: (hint ? hint + ' ' : '') + 'پیش‌فرض: ' + tuneFmt(tuneDefaults[key]) })));
     }
-    root.append(h('div', { class: 'tune-group' }, h('h3', { text: title }), grid));
+    const group = h('div', { class: 'tune-group' }, h('h3', { text: title }), grid);
+    if (title === 'مدل‌ها') {
+      group.append(
+        h('div', { class: 'actions' }, h('button', { type: 'button', class: 'ghost small', id: 'modelsFetch', text: 'دریافت فهرست مدل‌ها از سرویس', onclick: (e) => guard(e.currentTarget, modelsFetch) }), h('span', { class: 'hint', id: 'modelsInfo' })));
+      if (modelLists) modelsFill();
+    }
+    root.append(group);
   }
+}
+let modelLists = null;
+// ── انتخاب مدل: فیلد + فهرست با فیلتر دسته و برچسب رنگی جلوی هر نام ──
+const MODEL_KINDS = [['all', 'همه'], ['پاسخ', 'پاسخ'], ['امبدینگ', 'امبدینگ'], ['تصویری', 'تصویری']];
+const KIND_SLUG = { 'پاسخ': 'answer', 'امبدینگ': 'embed', 'تصویری': 'vision' };
+let openPick = null;
+function modelPicker(id, value, maxlen) {
+  const input = h('input', { type: 'text', id, value, maxlength: maxlen, dir: 'ltr', autocomplete: 'off', spellcheck: 'false', role: 'combobox', 'aria-autocomplete': 'list' });
+  const st = { input, filter: 'all', pop: null, wrap: null };
+  st.pop = h('div', { class: 'model-pop', hidden: true });
+  const toggle = h('button', { type: 'button', class: 'ghost small model-toggle', text: '▾', 'aria-label': 'فهرست مدل‌ها',
+    onclick: () => (openPick === st ? closePick() : openPickFor(st)) });
+  st.wrap = h('div', { class: 'model-pick' }, input, toggle, st.pop);
+  input.addEventListener('focus', () => openPickFor(st));
+  input.addEventListener('input', () => (openPick === st ? renderPick(st) : openPickFor(st)));
+  input.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePick(); });
+  return { input, wrap: st.wrap };
+}
+function openPickFor(st) {
+  if (openPick && openPick !== st) closePick();
+  openPick = st; st.pop.hidden = false;
+  renderPick(st);
+  if (!modelLists) modelsFetch().catch(() => {});  // نخستین بار خودکار دریافت می‌شود
+}
+function closePick() {
+  if (openPick) openPick.pop.hidden = true;
+  openPick = null;
+}
+document.addEventListener('click', (e) => { if (openPick && !openPick.wrap.contains(e.target)) closePick(); });
+function renderPick(st) {
+  const pop = clear(st.pop);
+  if (!modelLists) {
+    pop.append(h('p', { class: 'hint', text: 'فهرست مدل‌ها هنوز دریافت نشده است.' }),
+      h('button', { type: 'button', class: 'ghost small', text: 'دریافت فهرست مدل‌ها', onclick: (e) => guard(e.currentTarget, modelsFetch) }));
+    return;
+  }
+  const items = modelLists.items || [];
+  const q = st.input.value.trim().toLowerCase();
+  const current = st.input.value.trim();
+  const count = (k) => items.filter((m) => k === 'all' || m.kind === k).length;
+  pop.append(h('div', { class: 'model-chips' }, MODEL_KINDS.map(([k, label]) => h('button', {
+    type: 'button', class: 'ghost small model-chip' + (st.filter === k ? ' on' : ''), text: label + ' (' + nf.format(count(k)) + ')',
+    onclick: () => { st.filter = k; renderPick(st); },
+  }))));
+  const shown = items.filter((m) => (st.filter === 'all' || m.kind === st.filter) && (!q || m.id.toLowerCase().includes(q)));
+  const list = h('div', { class: 'model-list' }, shown.slice(0, 300).map((m) => h('button', {
+    type: 'button', class: 'model-opt' + (m.id === current ? ' on' : ''),
+    onclick: () => { st.input.value = m.id; closePick(); st.input.focus(); },
+  }, h('span', { class: 'kind-pill kind-' + KIND_SLUG[m.kind], text: m.kind }), h('code', { dir: 'ltr', text: m.id }))));
+  pop.append(list);
+  if (!shown.length) list.append(h('p', { class: 'hint', text: 'موردی با این فیلتر پیدا نشد.' }));
+  if (shown.length > 300) pop.append(h('p', { class: 'hint', text: 'فقط ۳۰۰ مورد اول نشان داده می‌شود؛ با تایپ نام، فهرست را محدود کنید.' }));
+}
+function modelsFill() {
+  const info = $('#modelsInfo');
+  if (info) info.textContent = nf.format(modelLists.total) + ' مدل از سرویس دریافت شد. برچسب‌ها از روی نام مدل حدس زده شده‌اند؛ هر مدلی را می‌توانید وارد کنید.';
+  if (openPick) renderPick(openPick);
+}
+async function modelsFetch() {
+  modelLists = await api('GET', '/api/models');
+  modelsFill();
+  toast('فهرست مدل‌ها دریافت شد.');
 }
 function tuneCollect() {
   const out = {};
   for (const [key, [input, type]] of Object.entries(tuneInputs)) {
     if (type === 'checkbox') out[key] = input.checked;
-    else if (type === 'text') out[key] = input.value.trim();
+    else if (type === 'text' || type.startsWith('model:')) out[key] = input.value.trim();
     else { const v = Number(toEn(input.value)); if (input.value.trim() === '' || Number.isNaN(v)) throw new Error('مقدار «' + key + '» عددی نیست.'); out[key] = v; }
   }
   return out;
 }
-loaders.tuning = async () => { const st = await api('GET', '/api/state'); tuneDefaults = st.tuning_defaults || {}; tuneRender(st.tuning || {}); };
+loaders.tuning = async () => { const st = await api('GET', '/api/state'); tuneDefaults = st.tuning_defaults || {}; tuneRender(st.tuning || {}); await tokLoad(); };
+
+/* ---------- توکن‌های سرویس مدل ---------- */
+let tokEditId = null;
+function tokFormReset() {
+  tokEditId = null;
+  $('#tokLabel').value = ''; $('#tokValue').value = ''; $('#tokActivate').checked = true;
+  $('#tokFormTitle').textContent = 'افزودن توکن';
+  $('#tokValueLabel').textContent = 'توکن';
+  $('#tokValue').placeholder = '';
+  $('#tokSave').textContent = 'افزودن';
+  $('#tokCancel').hidden = true; $('#tokActivate').closest('label').hidden = false;
+}
+function tokEdit(it) {
+  tokEditId = it.id;
+  $('#tokLabel').value = it.label; $('#tokValue').value = '';
+  $('#tokFormTitle').textContent = 'ویرایش توکن «' + it.label + '»';
+  $('#tokValueLabel').textContent = 'توکن جدید (اختیاری)';
+  $('#tokValue').placeholder = 'برای حفظ توکن فعلی خالی بگذارید';
+  $('#tokSave').textContent = 'ذخیره تغییرات';
+  $('#tokCancel').hidden = false; $('#tokActivate').closest('label').hidden = true;
+  $('#tokLabel').focus();
+}
+function tokRender(d) {
+  $('#tokBase').textContent = d.base_url || '—';
+  const box = clear($('#tokList'));
+  if (!d.items.length) box.append(h('p', { class: 'hint', text: 'هیچ توکنی تنظیم نشده است؛ ربات بدون توکن نمی‌تواند به مدل وصل شود. توکن را در فرم زیر اضافه کنید.' }));
+  for (const it of d.items) {
+    const fromEnv = it.source === 'env';
+    box.append(h('div', { class: 'tok-row' },
+      h('div', { class: 'tok-info' },
+        h('strong', { text: it.label }),
+        h('code', { dir: 'ltr', class: 'tok-mask', text: it.masked }),
+        h('span', { class: 'badge ' + (it.active ? 'ok' : 'muted'), text: it.active ? 'فعال' : 'غیرفعال' }),
+        fromEnv && h('span', { class: 'pill', text: '.env' })),
+      h('div', { class: 'actions' },
+        !it.active && h('button', { type: 'button', class: 'ghost small', text: 'فعال‌سازی', onclick: (e) => guard(e.currentTarget, async () => {
+          tokRender(await api('POST', '/api/tokens/' + it.id + '/activate', {})); toast('توکن فعال شد.');
+        }) }),
+        h('button', { type: 'button', class: 'ghost small', text: 'آزمایش', onclick: (e) => guard(e.currentTarget, async () => {
+          const r = await api('POST', '/api/tokens/' + it.id + '/test', {}); toast('توکن معتبر است (' + nf.format(r.models) + ' مدل در دسترس).');
+        }) }),
+        !fromEnv && h('button', { type: 'button', class: 'ghost small', text: 'ویرایش', onclick: () => tokEdit(it) }),
+        !fromEnv && h('button', { type: 'button', class: 'ghost small danger', text: 'حذف', onclick: (e) => guard(e.currentTarget, async () => {
+          const msg = it.active ? 'این توکن در حال استفاده است. با حذف آن، توکن دیگری (در صورت وجود) فعال می‌شود و اگر نباشد ربات به مدل وصل نمی‌شود. حذف شود؟' : 'این توکن حذف شود؟';
+          if (!(await askConfirm(msg, { danger: true, okText: 'حذف' }))) return;
+          tokRender(await api('DELETE', '/api/tokens/' + it.id)); if (tokEditId === it.id) tokFormReset(); toast('توکن حذف شد.');
+        }) }))));
+  }
+}
+async function tokLoad() { tokRender(await api('GET', '/api/tokens')); tokFormReset(); }
+$('#tokSave').addEventListener('click', () => guard($('#tokSave'), async () => {
+  const label = $('#tokLabel').value.trim(), token = $('#tokValue').value.trim();
+  if (tokEditId) {
+    const body = { label }; if (token) body.token = token;
+    tokRender(await api('PUT', '/api/tokens/' + tokEditId, body)); tokFormReset(); toast('توکن ویرایش شد.');
+  } else {
+    if (!token) return setFieldError($('#tokValue'), 'توکن را وارد کنید.');
+    tokRender(await api('POST', '/api/tokens', { label, token, activate: $('#tokActivate').checked })); tokFormReset(); toast('توکن اضافه شد.');
+  }
+}));
+$('#tokCancel').addEventListener('click', tokFormReset);
 $('#tuneSave').addEventListener('click', () => guard($('#tuneSave'), async () => {
   const st = await api('PUT', '/api/settings', { tuning: tuneCollect() });
   tuneDefaults = st.tuning_defaults || tuneDefaults; tuneRender(st.tuning || {}); toast('تنظیمات ذخیره و اعمال شد.');
@@ -2389,6 +2910,70 @@ function backupRender(st) {
   for (const name of Object.keys(BACKUP_DOCS)) checks.append(h('label', { class: 'check' },
     h('input', { type: 'checkbox', 'data-doc': name, checked: '' }), ' ' + BACKUP_DOCS[name]));
 }
+// گزارش سیستم: همان خط‌های کنسول (cmd)؛ هر خط با سطحش؛ فیلتر سطح و جست‌وجو
+const SYSLOG_TONE = { CRITICAL: 'danger', ERROR: 'danger', WARNING: 'warn', INFO: 'muted', DEBUG: 'muted' };
+// زمان هر رویداد به وقت تهران، با همان قالب کنسول (ثانیه و میلی‌ثانیه با ویرگول)
+const SYSLOG_TIME = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+function syslogTime(ts) {
+  const p = Object.fromEntries(SYSLOG_TIME.formatToParts(new Date(ts * 1000)).map((x) => [x.type, x.value]));
+  const ms = String(Math.floor((ts * 1000) % 1000)).padStart(3, '0');
+  return p.year + '-' + p.month + '-' + p.day + ' ' + p.hour + ':' + p.minute + ':' + p.second + ',' + ms;
+}
+async function loadSyslog() {
+  const qs = new URLSearchParams({ level: $('#slLevel').value, q: $('#slQ').value, limit: '300' });
+  const d = await api('GET', '/api/syslog?' + qs.toString());
+  const list = clear($('#slList'));
+  list.append(h('div', { class: 'syslog-head', role: 'row' },
+    h('span', { text: 'زمان' }), h('span', { text: 'سطح' }), h('span', { text: 'منبع' }), h('span', { text: 'پیام' })));
+  for (const it of d.items) {
+    list.append(h('div', { class: 'syslog-row', role: 'row' },
+      h('span', { class: 'syslog-cell syslog-time', role: 'cell', text: syslogTime(it.ts) }),
+      h('span', { class: 'syslog-cell', role: 'cell' }, h('span', { class: 'badge ' + (SYSLOG_TONE[it.level] || 'muted'), text: it.level })),
+      h('span', { class: 'syslog-cell syslog-src', role: 'cell', text: it.logger, title: it.logger }),
+      h('span', { class: 'syslog-cell syslog-msg', role: 'cell' },
+        h('span', { class: 'syslog-msg-text', text: it.msg || it.text }),
+        it.exc ? h('pre', { class: 'syslog-exc', text: it.exc }) : null)));
+  }
+  $('#slNone').hidden = d.items.length > 0;
+  $('#slCount').textContent = nf.format(d.items.length) + ' رویداد نمایش داده‌شده از ' + nf.format(d.capacity) + ' نگه‌داری‌شده';
+}
+// قواعد خروجی مدل: دستور به مدل + عبارت ممنوع برای حذف خودکار
+async function loadOutRules() {
+  const list = clear($('#orList'));
+  let items = [];
+  try { items = (await api('GET', '/api/output-rules')).items || []; } catch (_) { items = []; }
+  $('#orNone').hidden = items.length > 0;
+  for (const it of items) {
+    list.append(h('div', { class: 'item corr-item' },
+      h('div', { class: 'corr-answer', text: 'قاعده: ' + it.text }),
+      it.forbid ? h('div', { class: 'meta', text: 'عبارت ممنوع (حذف خودکار): ' + it.forbid }) : null,
+      it.when ? h('div', { class: 'meta', text: 'شرط پاسخ ثابت: ' + it.when }) : null,
+      it.answer ? h('div', { class: 'meta', text: 'پاسخ ثابت: ' + it.answer }) : null,
+      h('div', { class: 'actions' }, h('button', { type: 'button', class: 'ghost small', text: 'حذف قاعده',
+        onclick: (e) => guard(e.currentTarget, async () => {
+          await api('POST', '/api/output-rules/remove', { id: it.id });
+          toast('قاعده حذف شد.');
+          await loadOutRules();
+        }) }))));
+  }
+}
+loaders.outrules = () => loadOutRules();
+$('#orAdd').addEventListener('click', (e) => guard(e.currentTarget, async () => {
+  const text = $('#orText').value.trim();
+  if (!text) throw new Error('متن قاعده را بنویسید.');
+  await api('POST', '/api/output-rules', { text, forbid: $('#orForbid').value.trim(), when: $('#orWhen').value.trim(), answer: $('#orAnswer').value.trim() });
+  $('#orText').value = '';
+  $('#orForbid').value = '';
+  $('#orWhen').value = '';
+  $('#orAnswer').value = '';
+  toast('قاعده ثبت شد.');
+  await loadOutRules();
+}));
+loaders.syslog = () => loadSyslog();
+let slTimer = null;
+$('#slLevel').addEventListener('change', () => guard(null, loadSyslog));
+$('#slQ').addEventListener('input', () => { clearTimeout(slTimer); slTimer = setTimeout(() => guard(null, loadSyslog), 300); });
+$('#slRefresh').addEventListener('click', (e) => guard(e.currentTarget, loadSyslog));
 loaders.backup = async () => backupRender(await api('GET', '/api/backup'));
 $('#backupRun').addEventListener('click', () => guard($('#backupRun'), async () => {
   const st = await api('POST', '/api/backup/export', {});
@@ -2404,6 +2989,10 @@ $('#backupImport').addEventListener('click', () => guard($('#backupImport'), asy
   toast('بازیابی از فایل‌ها انجام شد.');
 }));
 
+for (const key of Object.keys(loaders)) {
+  const load = loaders[key];
+  loaders[key] = async (...args) => { try { return await load(...args); } finally { if (key === current) markClean(key); } };
+}
 window.addEventListener('hashchange', () => showSection(location.hash.slice(1)));
 /* deep-link: با باز شدن پنل، بخش موجود در آدرس (#بخش) باز می‌شود؛ نبود هش = داشبورد.
    دکمهٔ بازگشت مرورگر هم بین بخش‌ها کار می‌کند (showSection از pushState استفاده می‌کند). */
@@ -2412,12 +3001,13 @@ setInterval(() => { if (!document.hidden) refreshHealth(); }, 30000);
 
 /* تازه‌سازی خودکار داشبورد و صندوق ارجاع‌ها: هر ۳۰ ثانیه، فقط وقتی تب دیده می‌شود و کاربر مشغول کار نیست
    (دیالوگ باز، فیلد در حال ویرایش، متن نیمه‌نوشتهٔ پاسخ، یا ارجاعِ بازشده). ترجیح کاربر در مرورگر نگه داشته می‌شود. */
-const LIVE_SECTIONS = ['overview', 'referrals'];
+const LIVE_SECTIONS = ['overview', 'referrals', 'syslog'];
 const autoRefresh = $('#autoRefresh');
 autoRefresh.checked = localStorage.getItem('autoRefresh') !== '0';
 autoRefresh.addEventListener('change', () => localStorage.setItem('autoRefresh', autoRefresh.checked ? '1' : '0'));
 function userIsBusy() {
   if (document.querySelector('dialog[open]')) return true;
+  if (busyOps > 0) return true;  // دکمه‌ای در حال پردازش است؛ بازسازی نباید نتیجه‌اش را پاک کند
   const sec = $('#sec-' + current), active = document.activeElement;
   if (sec && active && sec.contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) return true;
   if (current === 'referrals') {
@@ -2429,11 +3019,18 @@ function userIsBusy() {
 }
 setInterval(() => {
   if (!autoRefresh.checked || document.hidden || !LIVE_SECTIONS.includes(current) || userIsBusy()) return;
-  loaders[current]().catch(() => {});  // خطای شبکه در تازه‌سازی پس‌زمینه پیام مزاحم نمی‌دهد
+  refreshKeepingView(() => loaders[current]()).catch(() => {});  // خطای شبکه در تازه‌سازی پس‌زمینه پیام مزاحم نمی‌دهد
 }, 30000);
 /* تازه‌سازی ترد گفتگوی باز: هر ۱۵ ثانیه، بی‌صدا و بدون دست‌زدن به متن پاسخ؛ اگر اپراتور پایین باشد پیام جدید دیده می‌شود */
 setInterval(() => {
   if (!autoRefresh.checked || document.hidden || current !== 'logs' || !chatState.selected) return;
   renderChatThread(chatState.selected, { silent: true, resetForm: false });
 }, 15000);
+/* تازه‌سازی فهرست گفتگوها: هر ۶۰ ثانیه پیش‌نمایش آخرین پیام، زمان‌ها، شمارنده‌ها و پروفایل تازه می‌شود.
+   گفتگوی انتخاب‌شده عوض نمی‌شود (keepSelection)؛ اگر اپراتور مشغول باشد (دیالوگ باز، فیلد در حال ویرایش،
+   یادداشت ذخیره‌نشده یا پاسخ نیمه‌نوشته) تازه‌سازی انجام نمی‌شود تا چیزی از دست نرود. */
+setInterval(() => {
+  if (!autoRefresh.checked || document.hidden || current !== 'logs' || userIsBusy() || noteDirty()) return;
+  loadChatList(true).catch(() => {});
+}, 60000);
 })();

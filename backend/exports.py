@@ -210,7 +210,7 @@ def check_on_exit(store, data_dir: Path, reason: str, interactive: bool,
         try:
             notify(message)
         except Exception:
-            logger.exception("ارسال هشدار پشتیبان به اپراتور انجام نشد")
+            logger.exception("ارسال هشدار پشتیبان به کارشناس انجام نشد")
     if interactive and ask is not None:
         try:
             answer = ask("آیا همین حالا پشتیبان‌گیری شود؟ [y/N]: ").strip().lower()

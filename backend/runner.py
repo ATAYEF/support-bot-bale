@@ -9,13 +9,14 @@ import threading
 import sys
 import time
 import webbrowser
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from typing import Any, Dict, List, Optional
 
 from .admin import start_admin_server
 from .bot import App
-from .config import BASE_DIR, is_loopback_host, load_settings
+from .config import RESOURCE_DIR, is_loopback_host, load_settings
 from .util import BridgeError
+from . import syslog
 from .bot import process_update
 
 logger = logging.getLogger("support-bot")
@@ -47,6 +48,8 @@ def is_stale(update: Dict[str, Any], max_age: int) -> bool:
     date = (update.get("message") or {}).get("date")
     return max_age > 0 and isinstance(date, int) and time.time() - date > max_age
 
+
+SHUTDOWN_DRAIN_SECONDS = 15  # سقف انتظار برای پایان پیام‌های در حال پردازش هنگام خاموشی
 
 _CLOSING = threading.Event()       # کنسول بسته می‌شود (Windows): بدون پرسش، فقط هشدار
 _EXIT_CHECKED = threading.Event()  # بررسی پشتیبان هنگام خروج انجام شد
@@ -98,6 +101,7 @@ def _install_exit_hooks() -> None:
 def run() -> None:
     settings = load_settings()
     logging.basicConfig(level=getattr(logging, settings.log_level, logging.INFO), format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+    syslog.install()  # همان رکوردهای کنسول را برای پنل «گزارش سیستم» نگه می‌دارد
     for level, message in getattr(settings, "relocation_notes", []):
         logger.log(level, message)
     settings.validate()
@@ -111,7 +115,7 @@ def run() -> None:
     try:
         host, port = settings.admin_host, settings.admin_port
         try:
-            admin_server, _ = start_admin_server(app, BASE_DIR / "ui", host, port)
+            admin_server, _ = start_admin_server(app, RESOURCE_DIR / "ui", host, port)
         except OSError as exc:
             # آدرس/پورتِ ذخیره‌شده از پنل اجرا نشد (مثلاً پورت اشغال است): با مقدار .env اجرا می‌کنیم تا پنل از دسترس خارج نشود
             if not settings.admin_access_from_file or (host, port) == (settings.admin_default_host, settings.admin_default_port):
@@ -119,7 +123,7 @@ def run() -> None:
             logger.error("پنل با آدرس ذخیره‌شده (%s:%s) اجرا نشد: %s؛ با آدرس پیش‌فرض (%s:%s) اجرا می‌شود.", host, port, exc, settings.admin_default_host, settings.admin_default_port)
             app.admin_startup_note = f"اجرای پنل با آدرس ذخیره‌شده ({host}:{port}) ممکن نشد ({exc}). پنل با آدرس پیش‌فرض اجرا شد؛ آدرس و پورت را از همین بخش دوباره تنظیم کنید."
             host, port = settings.admin_default_host, settings.admin_default_port
-            admin_server, _ = start_admin_server(app, BASE_DIR / "ui", host, port)
+            admin_server, _ = start_admin_server(app, RESOURCE_DIR / "ui", host, port)
         scheme = "https" if (settings.admin_tls_cert and settings.admin_tls_key) else "http"
         shown_host = "127.0.0.1" if host in {"0.0.0.0", ""} else host
         url = f"{scheme}://{shown_host}:{port}/"
@@ -150,6 +154,24 @@ def run() -> None:
     executors: List[ThreadPoolExecutor] = [
         ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"bale{i}") for i in range(max(1, settings.workers))
     ]
+    # پیام‌های سپرده‌شده به رشته‌ها و هنوز پردازش‌نشده؛ offset ذخیره‌شده هرگز از قدیمی‌ترین آن‌ها جلوتر نمی‌رود
+    pending: Dict[int, Future] = {}
+    pending_lock = threading.Lock()
+
+    def committed_offset() -> Optional[int]:
+        with pending_lock:
+            return min(pending) if pending else offset
+
+    def track(update_id: Any, future: Future) -> None:
+        if not isinstance(update_id, int):
+            return
+        with pending_lock:
+            pending[update_id] = future
+        def _done(_f: Future, uid: int = update_id) -> None:
+            with pending_lock:
+                pending.pop(uid, None)
+        future.add_done_callback(_done)
+
     logger.info("ربات آماده است. برای توقف Ctrl+C را فشار دهید.")
     try:
         while True:
@@ -161,9 +183,10 @@ def run() -> None:
                     if is_stale(update, settings.pending_max_age_seconds):
                         logger.info("پیام قدیمی (بیش از %s ثانیه) نادیده گرفته شد.", settings.pending_max_age_seconds)
                         continue
-                    executors[shard_for(update, len(executors))].submit(process_update, app, update)
-                if offset is not None:
-                    app.store.meta_set("offset", offset)
+                    track(update_id, executors[shard_for(update, len(executors))].submit(process_update, app, update))
+                saved_offset = committed_offset()
+                if saved_offset is not None:
+                    app.store.meta_set("offset", saved_offset)
                 app.last_poll_ok = time.time()
             except BridgeError as exc:
                 app.last_error = (time.time(), str(exc)[:300])
@@ -174,11 +197,25 @@ def run() -> None:
                 time.sleep(settings.retry_delay)
     except KeyboardInterrupt:
         logger.info("برنامه متوقف شد.")
+        # دریافت متوقف شده؛ تا سقف چند ثانیه به پیام‌های در حال پردازش فرصت پایان می‌دهیم و باقی‌مانده را برای اجرای بعد نگه می‌داریم
+        with pending_lock:
+            in_flight = list(pending.values())
+        if in_flight:
+            logger.info("انتظار برای پایان %s پیام در حال پردازش (حداکثر %s ثانیه)…", len(in_flight), SHUTDOWN_DRAIN_SECONDS)
+            _done_set, not_done = wait(in_flight, timeout=SHUTDOWN_DRAIN_SECONDS)
+            if not_done:
+                logger.warning("%s پیام تا پایان مهلت پردازش نشد؛ در اجرای بعدی دوباره دریافت می‌شود.", len(not_done))
+        final_offset = committed_offset()  # پیش از لغو صف: آیتم‌های لغوشده هم باید دوباره دریافت شوند
+        for ex in executors:
+            ex.shutdown(wait=False, cancel_futures=True)
+        try:
+            if final_offset is not None:
+                app.store.meta_set("offset", final_offset)
+        except Exception as exc:
+            logger.warning("ذخیرهٔ offset هنگام خاموشی انجام نشد: %s", exc)
         app.check_backup_on_exit("توقف ربات", interactive=not _CLOSING.is_set(), ask=_ask_in_terminal)
         _EXIT_CHECKED.set()
         app.stop()
-        for ex in executors:
-            ex.shutdown(wait=False, cancel_futures=True)
         if admin_server is not None:
             admin_server.shutdown()
             admin_server.server_close()
