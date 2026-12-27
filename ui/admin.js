@@ -507,6 +507,23 @@ $('#restartBot').addEventListener('click', () => guard($('#restartBot'), async (
   setTimeout(() => location.reload(), 1800);
 }));
 
+$('#updateShortcut').addEventListener('click', () => {
+  const card = $('#versionCard');
+  if (card) card.hidden = false;
+  const overview = document.querySelector('[data-section="overview"]');
+  if (overview) overview.click();
+  $('#updateCheck')?.click();
+});
+
+$('#exitApp').addEventListener('click', () => guard($('#exitApp'), async () => {
+  if (!(await askConfirm('برنامه و پنل بسته شود؟'))) return;
+  try { await api('POST', '/api/exit', {}); } finally {
+    document.title = 'برنامه بسته شد';
+    window.close();
+    setTimeout(() => { location.replace('about:blank'); }, 150);
+  }
+}));
+
 /* ---------- ارجاع‌ها: صندوق باز + آرشیو ---------- */
 const tk = { tab: 'open', offset: 0, limit: 15, q: '', counts: { open: 0, answered: 0, dismissed: 0 }, suggestions: 0 };
 const TAB_STATUS = { open: 'باز', answered: 'پاسخ‌داده‌شده', dismissed: 'بسته‌شده' };

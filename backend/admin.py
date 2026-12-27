@@ -660,6 +660,14 @@ class AdminAPI:
         self.app.request_restart()
         return {"ok": True, "message": "ربات در حال ری‌استارت است."}
 
+    def exit_app(self, **_: Any) -> Dict[str, Any]:
+        def _stop() -> None:
+            time.sleep(0.15)
+            self.app.stop()
+            os._exit(0)
+        threading.Thread(target=_stop, name="admin-exit", daemon=True).start()
+        return {"ok": True, "message": "برنامه در حال بسته‌شدن است."}
+
     # ── پشتیبان‌گیری و نمود فایل‌ها ──
     def backup_get(self, **_: Any) -> Dict[str, Any]:
         from . import exports
@@ -2005,7 +2013,7 @@ class AdminAPI:
             R("GET", "/api/tokens", self.tokens_list), R("POST", "/api/tokens", self.token_add), R("GET", "/api/models", self.models_list),
             R("PUT", r"/api/tokens/(?P<id>[0-9a-z]{3,16})", self.token_update), R("DELETE", r"/api/tokens/(?P<id>[0-9a-z]{3,16})", self.token_delete),
             R("POST", r"/api/tokens/(?P<id>[0-9a-z]{3,16})/activate", self.token_activate), R("POST", r"/api/tokens/(?P<id>[0-9a-z]{3,16})/test", self.token_test),
-            R("POST", "/api/restart", self.restart_bot),
+            R("POST", "/api/restart", self.restart_bot), R("POST", "/api/exit", self.exit_app),
             R("GET", "/api/backup", self.backup_get), R("POST", "/api/backup/export", self.backup_export),
             R("POST", "/api/backup/import", self.backup_import),
             R("GET", "/api/access", self.access_get), R("POST", "/api/access", self.access_save),

@@ -47,9 +47,6 @@ timeout /t 10 /nobreak >nul
 goto :run
 :stopped
 
-echo.
-echo The bot stopped normally. Press any key to close this window.
-pause >nul
 exit /b 0
 
 :error

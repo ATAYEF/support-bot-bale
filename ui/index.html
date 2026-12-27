@@ -93,10 +93,17 @@
           <input type="checkbox" id="autoRefresh" class="switch" aria-label="تازه‌سازی خودکار">
           <span>تازه‌سازی خودکار</span>
         </label>
-        <button type="button" id="restartBot" class="restart-btn" title="راه‌اندازی مجدد ربات" aria-label="راه‌اندازی مجدد ربات">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3"/><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M9 12h.01M15 12h.01M9 16h6"/></svg>
-          <span>راه‌اندازی مجدد ربات</span>
-        </button>
+        <div class="top-icon-actions" aria-label="کنترل‌های برنامه">
+          <button type="button" id="updateShortcut" class="top-icon-btn" title="بررسی بروزرسانی" aria-label="بررسی بروزرسانی">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0 1 4"/><path d="M20 4v7h-7"/></svg>
+          </button>
+          <button type="button" id="restartBot" class="top-icon-btn" title="راه‌اندازی مجدد ربات" aria-label="راه‌اندازی مجدد ربات">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3"/><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M9 12h.01M15 12h.01M9 16h6"/></svg>
+          </button>
+          <button type="button" id="exitApp" class="top-icon-btn danger" title="خروج و بستن برنامه" aria-label="خروج و بستن برنامه">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H5v14h4"/><path d="m13 8 4 4-4 4M17 12H9"/></svg>
+          </button>
+        </div>
       </div>
     </header>
 
