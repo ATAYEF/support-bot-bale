@@ -80,7 +80,10 @@ def _verify_manifest(data: Dict[str, Any]) -> None:
 
 
 def _manifest_url() -> str:
-    return os.getenv("SUPPORTBOT_UPDATE_MANIFEST_URL", "").strip()
+    return os.getenv(
+        "SUPPORTBOT_UPDATE_MANIFEST_URL",
+        "https://raw.githubusercontent.com/ATAYEF/support-bot-bale/claude-ui/updates/manifest.json",
+    ).strip()
 
 
 def check_update() -> Dict[str, Any]:

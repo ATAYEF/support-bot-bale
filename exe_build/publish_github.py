@@ -16,6 +16,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
@@ -24,6 +25,8 @@ PUBLISH = ROOT / "github_publish"
 APP = "SupportBot"
 DEFAULT_REPO = "ATAYEF/support-bot-bale"
 DEFAULT_TAG = "release"
+DEFAULT_BRANCH = "claude-ui"
+DEFAULT_UPDATE_DIR = "updates"
 DEFAULT_API = "https://api.github.com"
 DEFAULT_UPLOADS = "https://uploads.github.com"
 TIMEOUT = 180
@@ -59,17 +62,29 @@ def _private_key() -> Optional[Path]:
     return default if default.is_file() else None
 
 
-def prepare_manifest(current: str, repo: str, tag: str, notes: str, write: bool) -> Tuple[Path, Path, Dict[str, Any]]:
+def _assert_zip_has_no_secrets(path: Path) -> None:
+    with zipfile.ZipFile(path) as archive:
+        leaked = []
+        for name in archive.namelist():
+            filename = Path(name).name.lower()
+            if filename == ".env" or (filename.startswith(".env.") and filename != ".env.example"):
+                leaked.append(name)
+    if leaked:
+        raise SystemExit("Refusing to publish ZIP containing secret environment file(s): " + ", ".join(leaked))
+
+
+def prepare_manifest(current: str, repo: str, tag: str, notes: str, write: bool, package_url: str = "") -> Tuple[Path, Path, Dict[str, Any]]:
     zip_path = PUBLISH / f"{APP}-{current}-win64.zip"
     manifest_path = PUBLISH / "manifest.json"
     if not zip_path.is_file():
         raise SystemExit(f"Package not found: {zip_path}\nRun exe_build\\build_exe.bat first.")
+    _assert_zip_has_no_secrets(zip_path)
     if not manifest_path.is_file():
         raise SystemExit("github_publish/manifest.json not found. Run exe_build\\build_exe.bat first.")
     data = json.loads(manifest_path.read_text(encoding="utf-8"))
     if str(data.get("version")) != current:
         raise SystemExit(f"manifest.json is for version {data.get('version')}, expected {current}. Run exe_build\\build_exe.bat again.")
-    data["package_url"] = f"https://github.com/{repo}/releases/download/{tag}/{zip_path.name}"
+    data["package_url"] = package_url or f"https://github.com/{repo}/releases/download/{tag}/{zip_path.name}"
     data["package_size"] = zip_path.stat().st_size
     data["package_sha256"] = hashlib.sha256(zip_path.read_bytes()).hexdigest()
     if notes:
@@ -161,17 +176,54 @@ def publish(repo: str, tag: str, token: str, zip_path: Path, manifest_path: Path
     print(f"Manifest URL: {manifest_url}")
 
 
+def _contents_file(repo: str, branch: str, path: str, token: str) -> Optional[Dict[str, Any]]:
+    url = f"{_api_root()}/repos/{repo}/contents/{urllib.parse.quote(path, safe='/')}?ref={urllib.parse.quote(branch)}"
+    status, body = api("GET", url, token)
+    if status == 404:
+        return None
+    if status != 200:
+        _fail(status, body, f"loading {path}")
+    return body
+
+
+def publish_contents(repo: str, branch: str, directory: str, token: str, zip_path: Path, manifest_path: Path) -> None:
+    raw_root = f"https://raw.githubusercontent.com/{repo}/{urllib.parse.quote(branch)}/{directory.strip('/')}/"
+    for path, content_type in ((zip_path, "application/zip"), (manifest_path, "application/json")):
+        remote = f"{directory.strip('/')}/{path.name}"
+        existing = _contents_file(repo, branch, remote, token)
+        payload: Dict[str, Any] = {
+            "message": f"Publish SupportBot {version()} update assets",
+            "content": base64.b64encode(path.read_bytes()).decode("ascii"),
+            "branch": branch,
+        }
+        if existing and existing.get("sha"):
+            payload["sha"] = existing["sha"]
+        url = f"{_api_root()}/repos/{repo}/contents/{urllib.parse.quote(remote, safe='/')}"
+        status, result = api("PUT", url, token, payload)
+        if status not in (200, 201):
+            _fail(status, result, f"publishing {remote}")
+        print(f"Published: {raw_root}{path.name}")
+    print(f"Manifest URL: {raw_root}{manifest_path.name}")
+
+
 def main(argv: list[str]) -> int:
     dry_run = "--dry-run" in argv
+    git_mode = "--git" in argv
     repo = _env("GITHUB_REPO", DEFAULT_REPO)
     tag = _env("SUPPORTBOT_RELEASE_TAG", DEFAULT_TAG)
     notes = _env("SUPPORTBOT_RELEASE_NOTES")
+    branch = _env("GITHUB_UPDATE_BRANCH", DEFAULT_BRANCH)
+    directory = _env("SUPPORTBOT_UPDATE_DIR", DEFAULT_UPDATE_DIR).strip("/")
+    mode = _env("SUPPORTBOT_PUBLISH_MODE", "contents").lower()
     token = _env("GITHUB_TOKEN") or _env("GH_TOKEN")
     current = version()
-    zip_path, manifest_path, data = prepare_manifest(current, repo, tag, notes, write=not dry_run)
+    contents_package_url = f"https://raw.githubusercontent.com/{repo}/{urllib.parse.quote(branch)}/{directory}/{APP}-{current}-win64.zip"
+    zip_path, manifest_path, data = prepare_manifest(current, repo, tag, notes, write=(not dry_run or git_mode),
+                                                     package_url=contents_package_url if mode == "contents" else "")
     signed = bool(data.get("signature"))
     title = f"{APP} {current}"
-    manifest_url = f"https://github.com/{repo}/releases/download/{urllib.parse.quote(tag)}/manifest.json"
+    manifest_url = (f"https://raw.githubusercontent.com/{repo}/{urllib.parse.quote(branch)}/{directory}/manifest.json"
+                    if mode == "contents" else f"https://github.com/{repo}/releases/download/{urllib.parse.quote(tag)}/manifest.json")
     print(f"Version: {current}")
     print(f"Repository: {repo}")
     print(f"Release tag: {tag}")
@@ -181,12 +233,19 @@ def main(argv: list[str]) -> int:
     if not signed:
         print("Warning: SupportBotUpdater rejects unsigned manifests. Set SUPPORTBOT_UPDATE_PRIVATE_KEY to sign.")
     if dry_run:
-        print(f"[dry-run] would upload {zip_path.name} and {manifest_path.name} to {repo} release '{tag}'")
+        target = f"branch '{branch}' folder '{directory}'" if mode == "contents" else f"release '{tag}'"
+        print(f"[dry-run] would upload {zip_path.name} and {manifest_path.name} to {repo} {target}")
         print(f"[dry-run] SUPPORTBOT_UPDATE_MANIFEST_URL={manifest_url}")
+        return 0
+    if git_mode:
+        print(f"[git] prepared {manifest_path.name} and {zip_path.name} for repository commit")
         return 0
     if not token:
         raise SystemExit("GITHUB_TOKEN is not set.")
-    publish(repo, tag, token, zip_path, manifest_path, notes, title)
+    if mode == "contents":
+        publish_contents(repo, branch, directory, token, zip_path, manifest_path)
+    else:
+        publish(repo, tag, token, zip_path, manifest_path, notes, title)
     return 0
 
 

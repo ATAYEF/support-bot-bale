@@ -18,9 +18,34 @@ _LOCAL_APP_DATA = Path(os.getenv("LOCALAPPDATA") or (Path.home() / "AppData" / "
 USER_DATA_DIR = Path(os.getenv("SUPPORTBOT_DATA_DIR") or (_LOCAL_APP_DATA / "SupportBot" if IS_FROZEN else BASE_DIR / "data"))
 
 
+def migrate_frozen_install_data() -> None:
+    if not IS_FROZEN or BASE_DIR == USER_DATA_DIR or not BASE_DIR.is_dir():
+        return
+    USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    for name in ("bot_data.sqlite3", "admin_settings.json", "llm_tokens.json", "admin_access.json", "history_archive.csv"):
+        source = BASE_DIR / name
+        target = USER_DATA_DIR / name
+        if source.is_file() and not target.exists():
+            shutil.copy2(source, target)
+    old_data = BASE_DIR / "data"
+    if old_data.is_dir():
+        for source in old_data.iterdir():
+            target = USER_DATA_DIR / source.name
+            if source.is_file() and not target.exists():
+                shutil.copy2(source, target)
+
+
 def load_dotenv(path: "Path | None" = None) -> None:
     """مقادیر .env را به محیط اضافه می‌کند؛ متغیرهای محیطی اولویت دارند."""
-    candidates = [Path(path)] if path else ([USER_DATA_DIR / ".env", BASE_DIR / ".env"] if IS_FROZEN else [BASE_DIR / ".env"])
+    if path:
+        candidates = [Path(path)]
+    elif IS_FROZEN:
+        candidates = [USER_DATA_DIR / ".env", BASE_DIR / ".env"]
+        # اجرای بستهٔ محلی از ساختار پروژه: github_publish/SupportBot/.env ← ریشهٔ پروژه/.env
+        if BASE_DIR.parent.name.lower() == "github_publish":
+            candidates.append(BASE_DIR.parent.parent / ".env")
+    else:
+        candidates = [BASE_DIR / ".env"]
     path = next((candidate for candidate in candidates if candidate.is_file()), candidates[0])
     if not path.is_file():
         return
@@ -321,5 +346,6 @@ class Settings:
 
 
 def load_settings() -> Settings:
+    migrate_frozen_install_data()
     load_dotenv()
     return Settings()

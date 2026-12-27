@@ -152,6 +152,22 @@ select, textarea {
 }
 /* عرض کامل فقط برای همین انواع فیلد (رفتار قبلی حفظ شده است) */
 input[type=text], input[type=search], input[type=number], input[type=date], select, textarea { width: 100%; }
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  direction: rtl;
+  padding-inline: .9rem 2.35rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%23657978' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: 1rem 50%;
+  background-size: 1rem 1rem;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+select:hover:not(:disabled) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%230b766e' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+select option { background: var(--panel); color: var(--text); padding: .55rem .7rem; }
 input:hover:not(:disabled):not([readonly]),
 select:hover:not(:disabled), textarea:hover:not(:disabled):not([readonly]) {
   border-color: var(--field-hover);
@@ -447,7 +463,18 @@ dialog {
 .dashboard-toolbar > div > strong { font-size: 1.05rem; }
 .dashboard-toolbar .hint { margin: 0; }
 .range-select { display: flex; align-items: center; gap: .5rem; margin: 0; color: var(--muted); white-space: nowrap; }
-.range-select select { width: auto; min-width: 8rem; }
+.range-select { font-weight: 600; color: var(--text-soft); }
+.range-select select {
+  width: auto;
+  min-width: 8.4rem;
+  min-height: 2.75rem;
+  border-radius: 13px;
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--field-border));
+  background-color: color-mix(in srgb, var(--field-bg) 86%, var(--accent) 14%);
+  font-weight: 700;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.range-select select:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent), 0 2px 8px color-mix(in srgb, var(--ink) 7%, transparent); }
 .dashboard-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .dashboard-kpis .stat { position: relative; overflow: hidden; min-height: 112px; display: flex; flex-direction: column; justify-content: space-between; }
 .dashboard-kpis .stat::before { content: ''; position: absolute; inset-inline-start: 0; inset-block: 0; width: 3px; background: var(--accent); }

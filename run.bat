@@ -2,12 +2,12 @@
 setlocal
 cd /d "%~dp0"
 
-if exist "%~dp0SupportBot.exe" (
-    start "SupportBot" "%~dp0SupportBot.exe"
-    exit /b 0
-)
 if exist "%~dp0github_publish\SupportBot\SupportBot.exe" (
     start "SupportBot" "%~dp0github_publish\SupportBot\SupportBot.exe"
+    exit /b 0
+)
+if exist "%~dp0SupportBot.exe" (
+    start "SupportBot" "%~dp0SupportBot.exe"
     exit /b 0
 )
 

@@ -17,6 +17,11 @@ APP = "SupportBot"
 PUBLISH_BAT = "github_publish.bat"
 
 
+def is_secret_env_file(path: Path) -> bool:
+    name = path.name.lower()
+    return name == ".env" or (name.startswith(".env.") and name != ".env.example")
+
+
 def reset_publish_dir() -> None:
     PUBLISH.mkdir(parents=True, exist_ok=True)
     for child in PUBLISH.iterdir():
@@ -66,11 +71,12 @@ def main() -> None:
     reset_publish_dir()
     if not (PUBLISH / PUBLISH_BAT).is_file():
         raise RuntimeError(f"فایل {PUBLISH_BAT} در github_publish پیدا نشد.")
-    shutil.copytree(app_dir, package_dir)
+    shutil.copytree(app_dir, package_dir, ignore=lambda _directory, names: [name for name in names if is_secret_env_file(Path(name))])
     zip_path = PUBLISH / f"{APP}-{current}-win64.zip"
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in package_dir.rglob("*"):
-            if path.is_file(): archive.write(path, Path(APP) / path.relative_to(package_dir))
+            if path.is_file() and not is_secret_env_file(path):
+                archive.write(path, Path(APP) / path.relative_to(package_dir))
     digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
     manifest = {"schema": 1, "app": APP, "version": current, "min_updater_version": "1.0.0",
                 "package_url": os.getenv("SUPPORTBOT_PACKAGE_URL", ""), "package_sha256": digest,
