@@ -26,7 +26,23 @@ py -3 exe_build\generate_update_key.py
 py -3 exe_build\sign_manifest.py
 ```
 
-فایل ZIP و `manifest.json` را در یک GitHub Release در شاخه‌ی انتشار `release` قرار دهید. در نصب مقصد، متغیر `SUPPORTBOT_UPDATE_MANIFEST_URL` باید به URL خام manifest همان Release اشاره کند. کلید عمومی در `packaging/update_public_key.pem` داخل بسته قرار می‌گیرد و manifest بدون امضای معتبر نصب نمی‌شود.
+## انتشار در گیت‌هاب
+
+پس از ساخت، فایل اجرایی `github_publish\github_publish.bat` را اجرا کنید (یا از داخل `github_publish` دوبار کلیک کنید). این فایل:
+
+- توکن گیت‌هاب را از متغیر `GITHUB_TOKEN` (یا `GH_TOKEN`) می‌خواند و اگر نبود می‌پرسد؛
+- `package_url`، اندازه و SHA-256 را در `manifest.json` می‌نویسد و اگر کلید خصوصی (متغیر `SUPPORTBOT_UPDATE_PRIVATE_KEY` یا `exe_build\update_private_key.pem`) موجود باشد manifest را امضا می‌کند؛
+- فایل ZIP و `manifest.json` را در GitHub Release با برچسب `release` در مخزن `ATAYEF/support-bot-bale` بارگذاری می‌کند (نسخه‌ی قبلی همان assetها جایگزین می‌شود).
+
+برای بررسی بدون بارگذاری: `github_publish\github_publish.bat --dry-run`. مخزن و برچسب با `GITHUB_REPO` و `SUPPORTBOT_RELEASE_TAG` و متن انتشار با `SUPPORTBOT_RELEASE_NOTES` قابل تغییرند. ساخت دوباره (`exe_build\build_exe.bat`) فایل `github_publish.bat` را نگه می‌دارد.
+
+در نصب مقصد، متغیر `SUPPORTBOT_UPDATE_MANIFEST_URL` باید به URL خام manifest همان Release اشاره کند:
+
+```
+https://github.com/ATAYEF/support-bot-bale/releases/download/release/manifest.json
+```
+
+کلید عمومی در `packaging/update_public_key.pem` داخل بسته قرار می‌گیرد و manifest بدون امضای معتبر نصب نمی‌شود.
 
 ## داده و بازگشت
 

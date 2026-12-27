@@ -1,6 +1,8 @@
 exe_build/build/
 exe_build/dist/
-github_publish/
+github_publish/*
+!github_publish/github_publish.bat
+packaging/github_publish/
 exe_build/update_private_key.pem
 __pycache__/
 backend/__pycache__/

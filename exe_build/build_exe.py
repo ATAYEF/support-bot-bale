@@ -14,6 +14,18 @@ BUILD = ROOT / "exe_build" / "build"
 DIST = ROOT / "exe_build" / "dist"
 PUBLISH = ROOT / "github_publish"
 APP = "SupportBot"
+PUBLISH_BAT = "github_publish.bat"
+
+
+def reset_publish_dir() -> None:
+    PUBLISH.mkdir(parents=True, exist_ok=True)
+    for child in PUBLISH.iterdir():
+        if child.name == PUBLISH_BAT:
+            continue
+        if child.is_dir():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
 
 
 def run(*args: str) -> None:
@@ -51,8 +63,9 @@ def main() -> None:
     updater = DIST / f"{APP}Updater" / f"{APP}Updater.exe"
     shutil.copy2(updater, app_dir / updater.name)
     package_dir = PUBLISH / APP
-    if PUBLISH.exists(): shutil.rmtree(PUBLISH)
-    package_dir.parent.mkdir(parents=True)
+    reset_publish_dir()
+    if not (PUBLISH / PUBLISH_BAT).is_file():
+        raise RuntimeError(f"فایل {PUBLISH_BAT} در github_publish پیدا نشد.")
     shutil.copytree(app_dir, package_dir)
     zip_path = PUBLISH / f"{APP}-{current}-win64.zip"
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
