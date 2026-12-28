@@ -15,7 +15,7 @@ IS_FROZEN = bool(getattr(sys, "frozen", False))
 BASE_DIR = Path(sys.executable).resolve().parent if IS_FROZEN else Path(__file__).resolve().parent.parent
 RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", BASE_DIR)) if IS_FROZEN else BASE_DIR
 _LOCAL_APP_DATA = Path(os.getenv("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
-USER_DATA_DIR = Path(os.getenv("SUPPORTBOT_DATA_DIR") or (_LOCAL_APP_DATA / "SupportBot" if IS_FROZEN else BASE_DIR / "data"))
+USER_DATA_DIR = Path(os.getenv("SUPPORTBOT_DATA_DIR") or (BASE_DIR if IS_FROZEN else BASE_DIR / "data"))
 
 
 def migrate_frozen_install_data() -> None:
