@@ -3017,7 +3017,11 @@ for (const key of Object.keys(loaders)) {
 window.addEventListener('hashchange', () => showSection(location.hash.slice(1)));
 /* deep-link: با باز شدن پنل، بخش موجود در آدرس (#بخش) باز می‌شود؛ نبود هش = داشبورد.
    دکمهٔ بازگشت مرورگر هم بین بخش‌ها کار می‌کند (showSection از pushState استفاده می‌کند). */
-loadRoutes().then(() => showSection(location.hash.slice(1)));
+loadRoutes().then(() => showSection(location.hash.slice(1))).catch((e) => {
+  toast(e.message || 'بارگذاری پنل ناموفق بود.', 'error');
+}).finally(() => {
+  $('#startupOverlay')?.classList.add('ready');
+});
 setInterval(() => { if (!document.hidden) refreshHealth(); }, 30000);
 
 /* تازه‌سازی خودکار داشبورد و صندوق ارجاع‌ها: هر ۳۰ ثانیه، فقط وقتی تب دیده می‌شود و کاربر مشغول کار نیست

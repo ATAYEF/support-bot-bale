@@ -385,8 +385,14 @@ dialog {
 #askMsg { margin: 0; white-space: pre-wrap; word-break: break-word; line-height: 1.9; }
 #askDialog label { margin: .5rem 0 .2rem; }
 #askDialog .actions { margin-top: .9rem; }
-#toasts { position: fixed; inset-inline-start: 1rem; bottom: 1rem; display: grid; gap: .5rem; z-index: 60; max-width: min(420px, 92vw); }
+#toasts { position: fixed; left: 1rem; right: auto; bottom: 1rem; display: grid; gap: .5rem; z-index: 60; max-width: min(420px, 92vw); direction: rtl; }
 .toast { background: var(--panel); border: 1px solid var(--accent); border-radius: 10px; padding: .6rem 1rem; box-shadow: 0 6px 24px rgba(0,0,0,.35); } .toast.error { border-color: var(--danger); cursor: pointer; }
+.startup-overlay { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--bg, #eef5f3); color: var(--text, #102a2a); transition: opacity .25s ease, visibility .25s ease; }
+.startup-overlay.ready { opacity: 0; visibility: hidden; pointer-events: none; }
+.startup-card { display: grid; justify-items: center; gap: .7rem; padding: 1.4rem 1.8rem; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); box-shadow: 0 14px 40px rgba(15, 23, 42, .15); }
+.startup-card span:last-child { color: var(--muted); font-size: .88rem; }
+.startup-spinner { width: 2rem; height: 2rem; border: 3px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: startup-spin .8s linear infinite; }
+@keyframes startup-spin { to { transform: rotate(360deg); } }
 
 /* ---------- تب‌ها ---------- */
 .tabs { display: flex; gap: .4rem; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin-bottom: .8rem; }
