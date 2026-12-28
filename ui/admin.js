@@ -337,6 +337,9 @@ $('#updateCheck').addEventListener('click', () => guard($('#updateCheck'), async
 }));
 $('#updateInstall').addEventListener('click', () => guard($('#updateInstall'), async () => {
   if (!(await askConfirm('نسخه جدید دریافت و برنامه پس از نصب دوباره اجرا شود؟'))) return;
+  const progress = $('#updateProgress');
+  progress.hidden = false;
+  $('#updateInstall').disabled = true;
   await api('POST', '/api/update/install', {});
   $('#updateStatus').textContent = 'بروزرسانی دریافت شد؛ برنامه در حال راه‌اندازی مجدد است.';
 }));
