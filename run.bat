@@ -3,10 +3,12 @@ setlocal
 cd /d "%~dp0"
 
 if exist "%~dp0github_publish\SupportBot\SupportBot.exe" (
+    set "SUPPORTBOT_DATA_DIR=%~dp0github_publish\SupportBot"
     start "SupportBot" "%~dp0github_publish\SupportBot\SupportBot.exe"
     exit /b 0
 )
 if exist "%~dp0SupportBot.exe" (
+    set "SUPPORTBOT_DATA_DIR=%~dp0"
     start "SupportBot" "%~dp0SupportBot.exe"
     exit /b 0
 )
