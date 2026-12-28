@@ -1,11 +1,11 @@
 {
   "schema": 1,
   "app": "SupportBot",
-  "version": "8.6.1",
+  "version": "8.6.2",
   "min_updater_version": "1.0.0",
-  "package_url": "https://raw.githubusercontent.com/ATAYEF/support-bot-bale/claude-ui/updates/SupportBot-8.6.1-win64.zip",
-  "package_sha256": "1a50f7f52f66554e56b95ad8af8be20f61098d6c4427f2fd8eae84c4b9152d4a",
-  "package_size": 15555163,
+  "package_url": "https://raw.githubusercontent.com/ATAYEF/support-bot-bale/claude-ui/updates/SupportBot-8.6.2-win64.zip",
+  "package_sha256": "fd5a232a9b2e48e914fa7044588a58386230e103818c0b5b23256d8dd15b0fb7",
+  "package_size": 15567767,
   "release_notes": "",
   "signature": ""
 }
