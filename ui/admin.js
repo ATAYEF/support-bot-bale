@@ -510,13 +510,21 @@ $('#restartBot').addEventListener('click', () => guard($('#restartBot'), async (
   setTimeout(() => location.reload(), 1800);
 }));
 
-$('#updateShortcut').addEventListener('click', () => {
+$('#updateShortcut').addEventListener('click', () => guard($('#updateShortcut'), async () => {
+  await showSection('overview');
   const card = $('#versionCard');
   if (card) card.hidden = false;
-  const overview = document.querySelector('[data-section="overview"]');
-  if (overview) overview.click();
-  $('#updateCheck')?.click();
-});
+  const status = $('#updateStatus');
+  status.textContent = 'در حال بررسی بروزرسانی…';
+  const result = await api('GET', '/api/update/check');
+  const message = result.supported
+    ? (result.update_available ? 'نسخه ' + result.available_version + ' آماده دریافت است.' : 'نسخه برنامه به‌روز است.')
+    : (result.message || 'بروزرسانی در دسترس نیست.');
+  status.textContent = message;
+  $('#updateInstall').hidden = !result.update_available;
+  toast(message, result.supported || !result.message ? undefined : 'error');
+  card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}));
 
 $('#exitApp').addEventListener('click', () => guard($('#exitApp'), async () => {
   if (!(await askConfirm('برنامه و پنل بسته شود؟'))) return;

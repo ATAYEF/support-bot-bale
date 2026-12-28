@@ -2,11 +2,9 @@
 setlocal
 cd /d "%~dp0"
 
-if exist "%~dp0github_publish\SupportBot\SupportBot.exe" (
-    set "SUPPORTBOT_DATA_DIR=%~dp0github_publish\SupportBot"
-    start "SupportBot" "%~dp0github_publish\SupportBot\SupportBot.exe"
-    exit /b 0
-)
+rem In the development folder, run the current source so UI/backend changes are visible immediately.
+if exist "%~dp0main.py" goto source_run
+
 if exist "%~dp0SupportBot.exe" (
     set "SUPPORTBOT_DATA_DIR=%~dp0"
     start "SupportBot" "%~dp0SupportBot.exe"
@@ -40,6 +38,16 @@ if errorlevel 1 (
 )
 
 echo Starting main.py ... (auto-restart on crash; close this window or press Ctrl+C twice to stop)
+:source_run
+if not defined PYTHON (
+    where py >nul 2>&1
+    if not errorlevel 1 set "PYTHON=py -3"
+    if not defined PYTHON (
+        where python >nul 2>&1
+        if not errorlevel 1 set "PYTHON=python"
+    )
+)
+if not defined PYTHON goto error
 :run
 %PYTHON% "%~dp0main.py"
 if not errorlevel 1 goto :stopped
