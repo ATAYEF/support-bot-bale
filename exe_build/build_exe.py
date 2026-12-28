@@ -15,6 +15,10 @@ DIST = ROOT / "exe_build" / "dist"
 PUBLISH = ROOT / "github_publish"
 APP = "SupportBot"
 PUBLISH_BAT = "github_publish.bat"
+PRESERVED_DATA_FILES = {
+    ".env", "bot_data.sqlite3", "bot_data.sqlite3-shm", "bot_data.sqlite3-wal",
+    "admin_settings.json", "llm_tokens.json", "admin_access.json", "history_archive.csv",
+}
 
 
 def is_secret_env_file(path: Path) -> bool:
@@ -24,8 +28,17 @@ def is_secret_env_file(path: Path) -> bool:
 
 def reset_publish_dir() -> None:
     PUBLISH.mkdir(parents=True, exist_ok=True)
+    package_dir = PUBLISH / APP
+    if package_dir.is_dir():
+        for child in package_dir.iterdir():
+            if child.name in PRESERVED_DATA_FILES or child.name == "data":
+                continue
+            if child.is_dir():
+                shutil.rmtree(child)
+            else:
+                child.unlink()
     for child in PUBLISH.iterdir():
-        if child.name == PUBLISH_BAT:
+        if child.name in {PUBLISH_BAT, APP}:
             continue
         if child.is_dir():
             shutil.rmtree(child)
@@ -71,11 +84,11 @@ def main() -> None:
     reset_publish_dir()
     if not (PUBLISH / PUBLISH_BAT).is_file():
         raise RuntimeError(f"فایل {PUBLISH_BAT} در github_publish پیدا نشد.")
-    shutil.copytree(app_dir, package_dir, ignore=lambda _directory, names: [name for name in names if is_secret_env_file(Path(name))])
+    shutil.copytree(app_dir, package_dir, dirs_exist_ok=True, ignore=lambda _directory, names: [name for name in names if is_secret_env_file(Path(name))])
     zip_path = PUBLISH / f"{APP}-{current}-win64.zip"
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in package_dir.rglob("*"):
-            if path.is_file() and not is_secret_env_file(path):
+            if path.is_file() and not is_secret_env_file(path) and path.name not in PRESERVED_DATA_FILES and path.parent.name != "data":
                 archive.write(path, Path(APP) / path.relative_to(package_dir))
     digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
     manifest = {"schema": 1, "app": APP, "version": current, "min_updater_version": "1.0.0",
