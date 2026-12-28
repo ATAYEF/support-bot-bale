@@ -519,8 +519,9 @@ $('#exitApp').addEventListener('click', () => guard($('#exitApp'), async () => {
   if (!(await askConfirm('برنامه و پنل بسته شود؟'))) return;
   try { await api('POST', '/api/exit', {}); } finally {
     document.title = 'برنامه بسته شد';
+    try { window.open('', '_self'); } catch (_) {}
     window.close();
-    setTimeout(() => { location.replace('about:blank'); }, 150);
+    setTimeout(() => { window.close(); location.replace('about:blank'); }, 250);
   }
 }));
 
