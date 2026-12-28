@@ -17,5 +17,4 @@ if not app.is_file():
     _message("فایل SupportBot.exe در این پوشه پیدا نشد.", "SupportBotUpdater")
     raise SystemExit(2)
 
-_message("این فایل فقط ابزار داخلی بروزرسانی است.\n\nبرنامه از طریق SupportBot.exe اجرا می‌شود؛ لطفاً تا بازشدن پنل صبر کنید.", "SupportBot")
 subprocess.Popen([str(app)], cwd=str(app.parent), close_fds=False)
