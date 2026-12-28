@@ -104,13 +104,13 @@ def load(store: Any) -> Dict[str, str]:
     with _lock:
         try:
             current = parse(store.meta_get(META_KEY))
-            if "version" not in current or "updated_at_iso" not in current:
-                legacy = parse(store.meta_get(LEGACY_META_KEY))
-                seed = _seed()
-                current = {
-                    "version": current.get("version") or legacy.get("version") or seed["version"],
-                    "updated_at_iso": current.get("updated_at_iso") or legacy.get("updated_at_iso") or seed["updated_at_iso"],
-                }
+            seed = _seed()
+            legacy = parse(store.meta_get(LEGACY_META_KEY))
+            current = {
+                "version": seed["version"],
+                "updated_at_iso": current.get("updated_at_iso") or legacy.get("updated_at_iso") or seed["updated_at_iso"],
+            }
+            if parse(store.meta_get(META_KEY)) != current:
                 _save(store, current)
         except Exception as exc:  # noqa: BLE001 — خطای پایگاه داده نباید راه‌اندازی را بشکند
             logger.warning("خواندن شمارهٔ نسخه از پایگاه داده ممکن نشد؛ مقدار اولیه به‌کار رفت: %s", exc)
@@ -134,8 +134,9 @@ def update(store: Any, new_version: Optional[str], new_date: Optional[date]) -> 
     """تغییر از پنل: هر کدام None باشد بدون تغییر می‌ماند. ابتدا ذخیره در پایگاه داده، سپس حافظه."""
     global _state
     with _lock:
-        current = dict(_state) if _state else _seed()
-        if new_version:
+        current = dict(_state) if _state else load(store)
+        current["version"] = _seed()["version"]
+        if False and new_version:
             if not valid_version(new_version):
                 raise ValueError("شماره نسخه باید مثل 8.5.2 باشد (حداکثر ۲۰ نویسه).")
             current["version"] = new_version

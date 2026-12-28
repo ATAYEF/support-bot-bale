@@ -1375,7 +1375,7 @@ class AdminAPI:
     def version_put(self, body: Any, **_: Any) -> dict:
         if not isinstance(body, dict):
             raise ValueError("داده نامعتبر است.")
-        raw_version = str(body.get("version") or "").strip().translate(self._PERSIAN_DIGITS)
+        raw_version = ""
         raw_date = str(body.get("updated_at") or "").strip().translate(self._PERSIAN_DIGITS)
         new_version = None
         if raw_version:

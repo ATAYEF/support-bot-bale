@@ -319,9 +319,9 @@ async function loadVersionCard() {
   try { v = await api('GET', '/api/version'); } catch (e) { card.hidden = true; return; }
   card.hidden = false;
   $('#verNow').textContent = 'اکنون: نسخه ' + v.version + ' · به‌روزرسانی ' + v.updated_at + (v.code_version !== v.version || v.code_updated_at !== v.updated_at ? ' · فایل version.py: ' + v.code_version + ' (' + v.code_updated_at + ')' : '');
-  $('#verNumber').placeholder = v.version;
+  $('#verNumber').value = v.code_version || v.version || '';
   $('#verDate').placeholder = v.updated_at;
-  if (!verFormReady) { $('#verNumber').value = ''; $('#verDate').value = ''; verFormReady = true; }
+  if (!verFormReady) { $('#verDate').value = ''; verFormReady = true; }
   try {
     const u = await api('GET', '/api/update/check');
     const status = $('#updateStatus'), install = $('#updateInstall');
@@ -341,7 +341,7 @@ $('#updateInstall').addEventListener('click', () => guard($('#updateInstall'), a
   $('#updateStatus').textContent = 'بروزرسانی دریافت شد؛ برنامه در حال راه‌اندازی مجدد است.';
 }));
 $('#verSave').addEventListener('click', () => guard($('#verSave'), async () => {
-  const body = { version: $('#verNumber').value.trim(), updated_at: $('#verDate').value.trim() };
+  const body = { updated_at: $('#verDate').value.trim() };
   if (!(await askConfirm('شماره نسخه و تاریخ به‌روزرسانی تغییر کند؟ (فیلد خالی = بدون تغییر)'))) return;
   try { await api('PUT', '/api/version', body); }
   catch (err) {
