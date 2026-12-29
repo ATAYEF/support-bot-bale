@@ -253,7 +253,28 @@ button.btn-export:hover { background: color-mix(in srgb, var(--ok) 10%, transpar
   align-items: center;
   gap: .65rem;
 }
+.button-with-icon { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; }
+.button-with-icon svg { width: 1.05rem; height: 1.05rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .toolbar { display: flex; gap: .6rem; align-items: center; margin-bottom: .8rem; } .toolbar select { width: auto; } .toolbar label { margin: 0; }
+
+.version-card { overflow: hidden; }
+.version-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding-bottom: .95rem; border-bottom: 1px solid var(--line); }
+.version-card-head h2 { margin: .12rem 0 .35rem; font-size: 1.22rem; letter-spacing: -.01em; }
+.version-card-head .hint { max-width: 52rem; margin: 0; }
+.eyebrow { display: block; color: var(--accent); font-size: .72rem; font-weight: 800; letter-spacing: .08em; }
+.version-badge { flex: none; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); border-radius: 99px; padding: .25rem .7rem; color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); font-size: .75rem; font-weight: 700; white-space: nowrap; }
+.version-current { display: flex; align-items: center; gap: .45rem; margin: .9rem 0; padding: .65rem .8rem; border-radius: 10px; background: var(--panel2); color: var(--text); font-size: .88rem; font-weight: 700; }
+.version-current::before { content: ''; width: .48rem; height: .48rem; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 14%, transparent); flex: none; }
+.update-panel { padding: .85rem 1rem; border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--accent) 4%, var(--panel)); }
+.update-panel .hint { margin: 0; font-weight: 600; }
+.update-actions { margin-top: .75rem; }
+.version-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: 1rem; }
+.version-field { min-width: 0; padding: .8rem; border: 1px solid var(--line); border-radius: 12px; background: var(--section-bg); }
+.version-field label { margin: 0 0 .4rem; font-size: .82rem; }
+.version-field input { background: var(--field-bg); }
+.version-field small { display: block; margin-top: .35rem; color: var(--muted); font-size: .75rem; line-height: 1.6; }
+.version-actions { direction: ltr; justify-content: flex-start; }
+.version-actions button { direction: rtl; }
 
 /* ---------- اجزای عمومی ---------- */
 .item {
@@ -529,7 +550,14 @@ dialog {
 :root:not([data-theme="light"]) .card { box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
 @media (max-width: 1100px) { .dashboard-kpis, .quick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .technical-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 900px) { .dashboard-toolbar { align-items: stretch; flex-direction: column; } .range-select { justify-content: space-between; } .range-select select { flex: 1; } }
-@media (max-width: 560px) { .dashboard-kpis, .quick-grid, .technical-grid { grid-template-columns: 1fr; } .dashboard-kpis .stat { min-height: 92px; } }
+@media (max-width: 560px) {
+  .dashboard-kpis, .quick-grid, .technical-grid { grid-template-columns: 1fr; }
+  .dashboard-kpis .stat { min-height: 92px; }
+  .version-card-head { flex-direction: column; }
+  .version-fields { grid-template-columns: 1fr; }
+  .update-actions, .version-actions { align-items: stretch; }
+  .update-actions .button-with-icon, .version-actions .button-with-icon { width: 100%; }
+}
 @media (max-width: 560px) { .top-status-actions { gap: .3rem; } .restart-btn { width: 2.2rem; height: 2.2rem; } }
 
 /* ================= ارجاع‌ها و آزمایش پیام ================= */

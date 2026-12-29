@@ -355,11 +355,6 @@ $('#verSave').addEventListener('click', () => guard($('#verSave'), async () => {
   $('#verNumber').value = ''; $('#verDate').value = '';
   toast('شماره نسخه ذخیره شد.'); await refreshHealth(); await loadVersionCard();
 }));
-$('#verReset').addEventListener('click', () => guard($('#verReset'), async () => {
-  if (!(await askConfirm('شماره نسخه و تاریخ با مقدار فایل version.py جایگزین شود؟', { danger: true }))) return;
-  await api('POST', '/api/version/reset', {});
-  toast('با مقدار فایل version.py همگام شد.'); await refreshHealth(); await loadVersionCard();
-}));
 loaders.overview = async () => {
   loadVersionCard().catch(() => {});
   const [st, stats, sat] = await Promise.all([refreshHealth(), api('GET', '/api/stats?days=' + $('#statDays').value),

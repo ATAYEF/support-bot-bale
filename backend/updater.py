@@ -23,6 +23,11 @@ UPDATER_VERSION = "1.0.0"
 MAX_PACKAGE_BYTES = 800 * 1024 * 1024
 PENDING_FILE = USER_DATA_DIR / "pending_update.json"
 HISTORY_FILE = USER_DATA_DIR / "update_history.json"
+PRESERVED_INSTALL_NAMES = frozenset({
+    "data", "updates", "SupportBotUpdater.exe", ".env",
+    "bot_data.sqlite3", "bot_data.sqlite3-shm", "bot_data.sqlite3-wal",
+    "admin_settings.json", "llm_tokens.json", "admin_access.json", "history_archive.csv",
+})
 
 
 def _version(value: str) -> tuple[int, ...]:
@@ -176,7 +181,7 @@ def apply_pending(path: str) -> int:
         roots = [p for p in staging.iterdir() if p.is_dir()]
         source = roots[0] if len(roots) == 1 else staging
         for path_item in install_dir.iterdir():
-            if path_item.name in {"data", "SupportBotUpdater.exe"}:
+            if path_item.name in PRESERVED_INSTALL_NAMES:
                 continue
             target = backup / path_item.name
             if path_item.is_dir():
@@ -185,6 +190,8 @@ def apply_pending(path: str) -> int:
                 shutil.copy2(path_item, target)
         for source_item in source.rglob("*"):
             relative = source_item.relative_to(source)
+            if relative.parts == ("SupportBotUpdater.exe",):
+                continue
             target = install_dir / relative
             if source_item.is_dir():
                 target.mkdir(parents=True, exist_ok=True)
@@ -199,7 +206,7 @@ def apply_pending(path: str) -> int:
         return 0
     except Exception:
         for path_item in install_dir.iterdir():
-            if path_item.name in {"data", "SupportBotUpdater.exe"}:
+            if path_item.name in PRESERVED_INSTALL_NAMES:
                 continue
             try:
                 shutil.rmtree(path_item) if path_item.is_dir() else path_item.unlink()

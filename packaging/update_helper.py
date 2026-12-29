@@ -10,7 +10,10 @@ def _message(text: str, title: str) -> None:
 
 
 if len(sys.argv) > 1 and sys.argv[1]:
-    raise SystemExit(apply_pending(sys.argv[1]))
+    result = apply_pending(sys.argv[1])
+    if result:
+        _message(f"بروزرسانی نصب نشد (کد خطا: {result}). ربات با نسخهٔ قبلی باقی ماند.", "SupportBotUpdater")
+    raise SystemExit(result)
 
 app = Path(sys.executable).resolve().with_name("SupportBot.exe")
 if not app.is_file():

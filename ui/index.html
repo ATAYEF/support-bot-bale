@@ -144,20 +144,43 @@
         <div class="section-head"><div><h2>جزئیات فنی</h2><p class="hint">شاخص‌های فنی برای بررسی عملکرد و هزینه مدل</p></div></div>
         <div id="technicalStats" class="technical-grid"></div>
       </div>
-          <div class="card" id="versionCard" hidden>
-        <h3>شماره نسخه و تاریخ به‌روزرسانی</h3>
-        <p class="hint">شماره و تاریخ فقط از همین‌جا تعیین می‌شوند و در پایگاه داده می‌مانند؛ با جایگزین‌کردن فایل‌های پروژه تغییر نمی‌کنند. فیلد خالی یعنی بدون تغییر.</p>
-        <p class="hint" id="verNow"></p>
+          <div class="card version-card" id="versionCard" hidden>
+        <div class="version-card-head">
+          <div>
+            <span class="eyebrow">مدیریت انتشار</span>
+            <h2>شماره نسخه و تاریخ به‌روزرسانی</h2>
+            <p class="hint">اطلاعات انتشار در پایگاه داده ثبت می‌شود و با جایگزین‌کردن فایل‌های پروژه تغییر نمی‌کند.</p>
+          </div>
+          <span class="version-badge">انتشار فعلی</span>
+        </div>
+        <p class="version-current" id="verNow"></p>
         <div class="update-panel">
           <progress id="updateProgress" class="update-progress" hidden></progress>
           <p class="hint" id="updateStatus">وضعیت بروزرسانی بررسی نشده است.</p>
-          <div class="actions"><button type="button" id="updateCheck" class="ghost">بررسی بروزرسانی</button><button type="button" id="updateInstall" class="primary" hidden>دریافت و نصب نسخه جدید</button></div>
+          <div class="actions update-actions">
+            <button type="button" id="updateCheck" class="ghost button-with-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14.6 4L20 15"/><path d="M20 20v-5h-5"/></svg>
+              <span>بررسی بروزرسانی</span>
+            </button>
+            <button type="button" id="updateInstall" class="primary button-with-icon" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
+              <span>دریافت و نصب نسخه جدید</span>
+            </button>
+          </div>
         </div>
-        <label for="verNumber">شماره نسخه (مثل 8.5.2)</label>
-        <input id="verNumber" type="text" dir="ltr" maxlength="20" autocomplete="off" readonly>
-        <label for="verDate">تاریخ به‌روزرسانی (شمسی، مثل 1405/07/26)</label>
-        <input id="verDate" type="text" dir="ltr" maxlength="10" autocomplete="off">
-        <div class="actions"><button type="button" id="verSave" class="primary">ذخیره</button><button type="button" id="verReset" class="ghost">همگام‌سازی با فایل version.py</button></div>
+        <div class="version-fields">
+          <div class="version-field">
+            <label for="verNumber">شماره نسخه</label>
+            <input id="verNumber" type="text" dir="ltr" maxlength="20" autocomplete="off" readonly>
+            <small>از نسخهٔ منتشرشدهٔ برنامه خوانده می‌شود.</small>
+          </div>
+          <div class="version-field">
+            <label for="verDate">تاریخ به‌روزرسانی</label>
+            <input id="verDate" type="text" dir="ltr" maxlength="10" autocomplete="off" placeholder="مثلاً 1405/07/26">
+            <small>تاریخ شمسی را با قالب سال/ماه/روز وارد کنید.</small>
+          </div>
+        </div>
+        <div class="actions version-actions"><button type="button" id="verSave" class="primary button-with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5V4Z"/><path d="M8 4v6h8V4M8 20v-6h8v6"/></svg><span>ذخیره</span></button></div>
       </div>
     </section>
 
