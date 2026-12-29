@@ -1,11 +1,227 @@
 {
-  "schema": 1,
+  "schema": 2,
   "app": "SupportBot",
-  "version": "8.6.6",
-  "min_updater_version": "1.0.0",
-  "package_url": "https://raw.githubusercontent.com/ATAYEF/support-bot-bale/claude-ui/updates/SupportBot-8.6.6-win64.zip",
-  "package_sha256": "e6022f171606cd4e4e797b368e9f2241849bc2e697fcb7ac936ff32e30fcaebe",
-  "package_size": 15569826,
+  "version": "8.6.9",
+  "min_updater_version": "2.0.0",
+  "base_url": "https://raw.githubusercontent.com/ATAYEF/support-bot-bale/claude-ui/updates/",
+  "files": {
+    "SupportBot.exe": {
+      "size": 3302147,
+      "sha256": "b41fe01a1da950a74903a7addff14dfd3f4fb46265c6bd0ce3f6a835eed3c3ab"
+    },
+    "_internal/81d243bd2c585b0f4821__mypyc.cp313-win_amd64.pyd": {
+      "size": 218624,
+      "sha256": "ba7fc544994f126cb7485ce52d265d2f32e93c4f1ea1fcd6fcdee3918f271979"
+    },
+    "_internal/base_library.zip": {
+      "size": 1409329,
+      "sha256": "b4a987b954c6dc14959b74e0cec5de30cfad7207287bc983e14a2e9c9bef4ee7"
+    },
+    "_internal/libcrypto-3.dll": {
+      "size": 5238520,
+      "sha256": "09499e186cf0e434ffa17ad153aa9a66d6048c54a2c03b823e2a06c49d9affe4"
+    },
+    "_internal/libffi-8.dll": {
+      "size": 39696,
+      "sha256": "eff52743773eb550fcc6ce3efc37c85724502233b6b002a35496d828bd7b280a"
+    },
+    "_internal/libssl-3.dll": {
+      "size": 794872,
+      "sha256": "28c395290279fa4f4f54a57b85cd66d853895f925fefb8f6fdebc0d8b1cdd07c"
+    },
+    "_internal/pyexpat.pyd": {
+      "size": 221920,
+      "sha256": "1037b8bfb0cd313119b09b4ee76ff85dffa49ba9a334f36013b8b871ad29d0e8"
+    },
+    "_internal/python3.dll": {
+      "size": 72416,
+      "sha256": "16f109e8411bc08341497c87704b7cf0d22a2678f1e3a7dca416ea7bff995469"
+    },
+    "_internal/python313.dll": {
+      "size": 6132448,
+      "sha256": "3a7a6170ea840bf2a2a76d05b687b946fcdc8d0cfedfe159012b38f1e8959a7c"
+    },
+    "_internal/select.pyd": {
+      "size": 32992,
+      "sha256": "a208997eb871b5c7785eb9bcc6a22ba8c43262255b59a3394fbe9912f38b4692"
+    },
+    "_internal/sqlite3.dll": {
+      "size": 1584864,
+      "sha256": "22d25619e7ccea3e6d1038b5d28bdae5761a88c19a6e228dd867d0a7d5cf2c45"
+    },
+    "_internal/unicodedata.pyd": {
+      "size": 712928,
+      "sha256": "7f8d28574732959cdb1188127fe3494c3618b602eede69c0a71846f0b5cc8a15"
+    },
+    "_internal/update_public_key.pem": {
+      "size": 113,
+      "sha256": "52ecff3c79549f3bbf6e3dc53dbe0c58e3eb96591bff5024c609fe2d9e809248"
+    },
+    "_internal/VCRUNTIME140.dll": {
+      "size": 120400,
+      "sha256": "052ad6a20d375957e82aa6a3c441ea548d89be0981516ca7eb306e063d5027f4"
+    },
+    "_internal/VCRUNTIME140_1.dll": {
+      "size": 49776,
+      "sha256": "6a99bc0128e0c7d6cbbf615fcc26909565e17d4ca3451b97f8987f9c6acbc6c8"
+    },
+    "_internal/_asyncio.pyd": {
+      "size": 72928,
+      "sha256": "2d13fa4b5ef94464bb94e2ec613eceb5bbad70c8e7e05f0e8ef25f6078397cdc"
+    },
+    "_internal/_bz2.pyd": {
+      "size": 86752,
+      "sha256": "76a33e2baa3880aa46290cc7d5810b3155c5e2f5a1cc7d3f7b751f6434144ada"
+    },
+    "_internal/_cffi_backend.cp313-win_amd64.pyd": {
+      "size": 180224,
+      "sha256": "d5b09da2e726b4e90cf0edad5d2a0ec52f369dfd060e14d3807a32b2205031fa"
+    },
+    "_internal/_ctypes.pyd": {
+      "size": 134368,
+      "sha256": "75687620596877b0dde462e74ae12140d695b3c78df3c6c099d55717768dde42"
+    },
+    "_internal/_decimal.pyd": {
+      "size": 286432,
+      "sha256": "906964c01d04b360c316a2bb86d03d9ca9864e039baa01fa866815e6dce4a9b1"
+    },
+    "_internal/_elementtree.pyd": {
+      "size": 135904,
+      "sha256": "98474a51706eaff41ec303e0ae3b91605fbf9112daad837007793e53f482f1c9"
+    },
+    "_internal/_hashlib.pyd": {
+      "size": 69344,
+      "sha256": "5eb4a2aa9e28b49cb2a4f6ecee21f3c2b629b43a0709bad1d7e6204bac74eac2"
+    },
+    "_internal/_lzma.pyd": {
+      "size": 159456,
+      "sha256": "f221ed5f1c2789aa357f3c2dc4cd22af134b4b91acb3fb78f9fa5f7f9a7b62e4"
+    },
+    "_internal/_multiprocessing.pyd": {
+      "size": 38112,
+      "sha256": "c04d2822d62f675df86d748ee552918e6ef2de5659ad2ce91dda5e10ecf35fc7"
+    },
+    "_internal/_overlapped.pyd": {
+      "size": 57568,
+      "sha256": "579438a55311bf39b32145b8dec7846bd6830dfa461345236a37cc0c833a4a51"
+    },
+    "_internal/_queue.pyd": {
+      "size": 35552,
+      "sha256": "6d77d15d668cb5ddff53cff1479dffc97db5858451d4b98f6e60a23cfb529e01"
+    },
+    "_internal/_socket.pyd": {
+      "size": 86752,
+      "sha256": "ba944001aa6b53350f8c64e93643742abf1a08dd07c7dbbc13996e7d4d8a9efa"
+    },
+    "_internal/_sqlite3.pyd": {
+      "size": 131296,
+      "sha256": "ff76e7c20008fa59e8cd9c6bb8ec47f689a2cc2dc0c9b8ad9e19572b37b9d7db"
+    },
+    "_internal/_ssl.pyd": {
+      "size": 181984,
+      "sha256": "1cf939510359f5aa3c5f51a0ad994d9b819f5603dd100872cd30a1e25cd83f05"
+    },
+    "_internal/_uuid.pyd": {
+      "size": 27872,
+      "sha256": "e196b2a878b8a57976e9ab5d7610e35a85e2fe3043fd3952934a54b415bd2854"
+    },
+    "_internal/_wmi.pyd": {
+      "size": 39648,
+      "sha256": "ca38a50c27413a5acfd14b30b0433fcf80a64ad0020e41aceeb3666f8439aba4"
+    },
+    "_internal/certifi/cacert.pem": {
+      "size": 234354,
+      "sha256": "bbc7e9c01d7551bb8a159b5dedd989b8ee3ce105aff522b68eb1b01bf854cab0"
+    },
+    "_internal/certifi/py.typed": {
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "_internal/charset_normalizer/cd.cp313-win_amd64.pyd": {
+      "size": 10752,
+      "sha256": "2e9f5049b3c5db7ab78c6abb94dfbbfe035ebab8f40594320f8c92221f486f24"
+    },
+    "_internal/charset_normalizer/md.cp313-win_amd64.pyd": {
+      "size": 10752,
+      "sha256": "14d5840ea79b7690e50ae6b182c1b7605e02a6a8b8e34a3f9e09dbfb59468bd2"
+    },
+    "_internal/cryptography-43.0.3.dist-info/INSTALLER": {
+      "size": 4,
+      "sha256": "ceebae7b8927a3227e5303cf5e0f1f7b34bb542ad7250ac03fbcde36ec2f1508"
+    },
+    "_internal/cryptography-43.0.3.dist-info/METADATA": {
+      "size": 5440,
+      "sha256": "eb36e0e4251e8479ef36964440755ef22bedd411ba87a93f726fa8e5bb0e64b0"
+    },
+    "_internal/cryptography-43.0.3.dist-info/RECORD": {
+      "size": 15579,
+      "sha256": "4ae8807deaa2c41cb02ffb19601220af425ea392d97375b85f18d1449f67f44f"
+    },
+    "_internal/cryptography-43.0.3.dist-info/REQUESTED": {
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "_internal/cryptography-43.0.3.dist-info/WHEEL": {
+      "size": 94,
+      "sha256": "f3fe049eb2ef6e1cc7db6e181fc5b2a6807b1c59febe96f0affcc796bdd75012"
+    },
+    "_internal/ui/admin.css": {
+      "size": 97334,
+      "sha256": "f9c5943d9f65a28e38caef8b0d69ab03f4a57d5eca77c6395dd3eed772eab099"
+    },
+    "_internal/ui/admin.js": {
+      "size": 239431,
+      "sha256": "b4ad9137a3151b14f8c9ddae03a08757839a51658e3404fa8933fa9846422404"
+    },
+    "_internal/ui/apple-touch-icon.png": {
+      "size": 26073,
+      "sha256": "bde3a50ea4226403ad5c7eecf3f30e751b5ec41d918fba7effc756aececfe273"
+    },
+    "_internal/ui/favicon.ico": {
+      "size": 6295,
+      "sha256": "96decaeb766efbeb8dcc1af5367d68cd6936f1a6f22ffa1a61d9bbf229805dd9"
+    },
+    "_internal/ui/favicon.png": {
+      "size": 5444,
+      "sha256": "5bbd60ee4928a114ae54e3dced05de1ecdb0898abdab20fe5bbb88241b0b2dac"
+    },
+    "_internal/ui/index.html": {
+      "size": 72276,
+      "sha256": "39cdf68a6f872dde436dba83599598749d651fe42ac894d886e2546dce611d06"
+    },
+    "_internal/ui/login.js": {
+      "size": 489,
+      "sha256": "8322b6447b1640ced54ee8127f972a26a7fc8b8d871e6476ea872c448de4afcf"
+    },
+    "_internal/ui/theme-boot.js": {
+      "size": 905,
+      "sha256": "1e8de17329fad68f92565dd526e6712111f8e352753fa71135d3135bd7b5afb6"
+    },
+    "_internal/ui/Vazirmatn-OFL.txt": {
+      "size": 4391,
+      "sha256": "17e355067c8284f47743a1ee3b1ef7ff684ff0601eda357f9353b10b3016ab31"
+    },
+    "_internal/ui/Vazirmatn-Variable.woff2": {
+      "size": 111152,
+      "sha256": "4e3fa217d38fdafc1fea4414ceb58ca5e662cf0ab5fa735a8c8c20e8b42cad92"
+    },
+    "_internal/cryptography-43.0.3.dist-info/license_files/LICENSE": {
+      "size": 197,
+      "sha256": "3e0c7c091a948b82533ba98fd7cbb40432d6f1a9acbf85f5922d2f99a93ae6bb"
+    },
+    "_internal/cryptography-43.0.3.dist-info/license_files/LICENSE.APACHE": {
+      "size": 11360,
+      "sha256": "aac73b3148f6d1d7111dbca32099f68d26c644c6813ae1e4f05f6579aa2663fe"
+    },
+    "_internal/cryptography-43.0.3.dist-info/license_files/LICENSE.BSD": {
+      "size": 1532,
+      "sha256": "602c4c7482de6479dd2e9793cda275e5e63d773dacd1eca689232ab7008fb4fb"
+    },
+    "_internal/cryptography/hazmat/bindings/_rust.pyd": {
+      "size": 7834624,
+      "sha256": "8ef0f404a8bff12fd6621d8f4f209499613f565777fe1c2a680e8a18f312d5a7"
+    }
+  },
   "release_notes": "",
-  "signature": "anDcY4j/pgdcnMNG+Nzuvyu77uVnreZcWaaWT5SU+UH8XLXTgUmWD7zT47vjue3H4XgGOiJCslb6LZYgKI77CQ=="
+  "signature": "fraiAXe8/bOEHOt5Y4A5kfeenpTziBee18p8i0dDeaqqard4sbWzMsw45kuS2sjsqffX/CVd/Eff3SDQjN2xAg=="
 }

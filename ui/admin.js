@@ -1690,12 +1690,15 @@ for (const b of document.querySelectorAll('[data-kb-filter]')) b.addEventListene
 function setDirty(v) { kb.dirty = v; $('#kbDirty').hidden = !v; }
 function kbCounter() { const n = kbText.value.length; $('#kbCounter').textContent = nf.format(n) + ' کاراکتر (حدود ' + nf.format(Math.round(n / 3)) + ' توکن در صورت ارسال کامل)';  renderKbIndex(); }
 function renderReport(r) {
+  r = r && typeof r === 'object' ? r : {};
+  const errors = Array.isArray(r.errors) ? r.errors : [];
+  const warnings = Array.isArray(r.warnings) ? r.warnings : [];
   const box = clear($('#kbReport')); box.className = 'report';
-  box.append(h('p', { text: nf.format(r.services) + ' سرویس، ' + nf.format(r.faqs) + ' پرسش متداول، بخش عمومی ' + nf.format(r.common_chars) + ' کاراکتر.' }));
-  if (r.errors.length) box.append(h('ul', { class: 'err' }, r.errors.map((e) => h('li', { text: e }))));
-  if (r.warnings.length) box.append(h('ul', { class: 'wrn' }, r.warnings.map((e) => h('li', { text: e }))));
-  if (!r.errors.length && !r.warnings.length) box.append(h('p', { text: '✔ مشکلی در ساختار پیدا نشد.' }));
-  return r;
+  box.append(h('p', { text: nf.format(Number(r.services) || 0) + ' سرویس، ' + nf.format(Number(r.faqs) || 0) + ' پرسش متداول، بخش عمومی ' + nf.format(Number(r.common_chars) || 0) + ' کاراکتر.' }));
+  if (errors.length) box.append(h('ul', { class: 'err' }, errors.map((e) => h('li', { text: String(e) }))));
+  if (warnings.length) box.append(h('ul', { class: 'wrn' }, warnings.map((e) => h('li', { text: String(e) }))));
+  if (!errors.length && !warnings.length) box.append(h('p', { text: '✔ مشکلی در ساختار پیدا نشد.' }));
+  return { ...r, errors, warnings };
 }
 async function loadKb(force) {
   if (kb.dirty && !force) return;
@@ -1705,35 +1708,19 @@ async function loadKb(force) {
 loaders.knowledge = () => loadKb(false);
 kbText.addEventListener('input', () => { setDirty(true); kbCounter(); });
 window.addEventListener('beforeunload', (e) => { if (kb.dirty) { e.preventDefault(); e.returnValue = ''; } });
-$('#kbValidate').addEventListener('click', () => guard($('#kbValidate'), async () => { renderReport(await api('POST', '/api/knowledge/validate', { text: kbText.value })); }));
-$('#kbUpload').addEventListener('click', () => $('#kbFile').click());
-$('#kbFile').addEventListener('change', (e) => {
-  const input = e.target, file = input.files && input.files[0];
-  input.value = '';  // انتخاب دوبارهٔ همان فایل هم کار کند
-  if (!file) return;
-  guard($('#kbUpload'), async () => {
-    if (!/\.(md|markdown|txt)$/i.test(file.name)) throw new Error('فقط فایل Markdown (‎.md ‎/‎ .markdown) یا متنی (‎.txt) پذیرفته می‌شود.');
-    if (file.size > 6_000_000) throw new Error('حجم فایل بیش از حد مجاز است.');
-    let text;
-    try { text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()); }
-    catch (_) { throw new Error('فایل با کدگذاری UTF-8 ذخیره نشده است؛ آن را به‌صورت UTF-8 ذخیره کنید.'); }
-    text = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-    if (!text.trim()) throw new Error('فایل خالی است.');
-    if (text.length > 2_000_000) throw new Error('متن فایل بیش از ۲ میلیون کاراکتر است.');
-    if (kbText.value.trim() && !(await askConfirm('متن فعلی ویرایشگر با محتوای «' + file.name + '» جایگزین شود؟ (تا ذخیره نکنید روی ربات اعمال نمی‌شود.)'))) return;
-    kbText.value = text; setDirty(true); kbCounter();
-    renderReport(await api('POST', '/api/knowledge/validate', { text }));
-    toast('فایل «' + file.name + '» در ویرایشگر بارگذاری شد؛ برای اعمال، ذخیره کنید.');
-  });
-});
-$('#kbReload').addEventListener('click', () => guard($('#kbReload'), async () => { if (kb.dirty && !(await askConfirm('تغییرات ذخیره‌نشده کنار گذاشته شود؟', { danger: true }))) return; await loadKb(true); }));
+$('#kbValidate').addEventListener('click', () => guard($('#kbValidate'), async () => {
+  const text = kbText.value || '';
+  if (!text.trim()) throw new Error('متن پایگاه دانش خالی است.');
+  const report = renderReport(await api('POST', '/api/knowledge/validate', { text }));
+  toast(report.errors.length ? 'ساختار فایل خطا دارد؛ گزارش را بررسی کنید.' : report.warnings.length ? 'بررسی ساختار انجام شد؛ هشدارها را بررسی کنید.' : 'ساختار فایل صحیح است.');
+}));
 $('#kbSave').addEventListener('click', () => guard($('#kbSave'), async () => {
-  const rep = await api('POST', '/api/knowledge/validate', { text: kbText.value }); renderReport(rep);
+  const rep = renderReport(await api('POST', '/api/knowledge/validate', { text: kbText.value }));
   if (rep.warnings.length && !(await askConfirm('هشدارهای ساختاری وجود دارد (در بخش گزارش). با این حال ذخیره شود؟'))) return;
   try {
     const res = await api('PUT', '/api/knowledge', { text: kbText.value, base_version: kb.version });
     kb.version = res.version; setDirty(false); toast('پایگاه دانش ذخیره و اعمال شد.'); await loadKbVersions();
-  } catch (e) { if (e.status === 409) throw new Error(e.message + ' (متن شما در ویرایشگر حفظ شده است؛ از «بارگذاری دوباره» استفاده نکنید تا ابتدا آن را کپی کنید.)'); throw e; }
+  } catch (e) { if (e.status === 409) throw new Error(e.message + ' (متن شما در ویرایشگر حفظ شده است؛ ابتدا آن را کپی و با نسخهٔ جدید ادغام کنید.)'); throw e; }
 }));
 /* ---------- افزودن مطلب ساختاریافته ---------- */
 async function loadKbTargets() {
@@ -1748,18 +1735,16 @@ function kbAddSync() {
   $('#kbAddTitleBox').hidden = t === 'faq';
   $('#kbAddBodyBox').hidden = t === 'faq';
   for (const id of ['#kbAddTargetBox', '#kbAddQBox', '#kbAddABox', '#kbAddAliasBox']) $(id).hidden = t !== 'faq';
-  $('#kbImportBox').hidden = t !== 'doc';
 }
 function kbAddPayload(preview) {
   const type = $('#kbAddType').value;
-  if (type === 'doc') return { type: 'section', preview, title: $('#kbAddTitle').value.trim(), body: $('#kbAddBody').value, target_service: kbImportTarget || '' };
   if (type === 'faq') return { type, preview, question: $('#kbAddQ').value, answer: $('#kbAddA').value, target: $('#kbAddTarget').value,
     aliases: $('#kbAddAliases').value.split('\n').map((x) => x.trim()).filter(Boolean) };
   return { type, preview, title: $('#kbAddTitle').value.trim(), body: $('#kbAddBody').value };
 }
 function kbAddReset() {
-  for (const id of ['#kbAddTitle', '#kbAddQ', '#kbAddA', '#kbAddAliases', '#kbAddBody', '#kbImportRaw']) $(id).value = '';
-  $('#kbImportNote').textContent = ''; kbImportTarget = '';
+  for (const id of ['#kbAddTitle', '#kbAddQ', '#kbAddA', '#kbAddAliases', '#kbAddBody']) $(id).value = '';
+  $('#kbAddFile').value = ''; $('#kbAddFileNote').textContent = '';
   $('#kbAddOut').hidden = true; $('#kbAddOut').textContent = '';
 }
 $('#kbAddType').addEventListener('change', kbAddSync);
@@ -1778,8 +1763,7 @@ $('#kbAddApply').addEventListener('click', () => guard($('#kbAddApply'), async (
   await loadKb(true);
 }));
 
-// از متن خام: پیشنهاد عنوان، جای قرارگیری و پیش‌نویس؛ کارشناس بازبینی و سپس پیش‌نمایش/افزودن می‌کند
-let kbImportTarget = '';
+// فایل را به‌عنوان پیش‌نویس برای نوع مطلب انتخاب‌شده وارد می‌کند؛ کارشناس بازبینی و سپس پیش‌نمایش/افزودن می‌کند
 function kbFileBase64(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -1788,30 +1772,38 @@ function kbFileBase64(file) {
     reader.readAsDataURL(file);
   });
 }
-$('#kbImportSuggest').addEventListener('click', () => guard($('#kbImportSuggest'), async () => {
-  const file = $('#kbImportFile').files[0];
+async function kbImportFile(file) {
   if (file && file.size > 6_000_000) throw new Error('حجم فایل بیش از ۶ مگابایت است.');
   const isDocx = file && /\.docx$/i.test(file.name);
-  const raw = file && !isDocx ? await file.text() : $('#kbImportRaw').value;
-  if (!file && !raw.trim()) throw new Error('فایل یا متن خام را وارد کنید.');
+  if (!file) throw new Error('فایل را انتخاب کنید.');
+  const raw = !isDocx ? await file.text() : '';
+  if (!isDocx && !raw.trim()) throw new Error('فایل خالی است.');
+  let r;
   if (file && isDocx) {
-    const r = await api('POST', '/api/knowledge/import/suggest', { filename: file.name, data: await kbFileBase64(file) });
-    $('#kbAddTitle').value = r.title;
-    $('#kbAddBody').value = r.draft;
-    kbImportTarget = r.target.kind === 'service' ? r.target.title : '';
-    const where = kbImportTarget ? 'داخل سرویس «' + kbImportTarget + '»' : 'به‌عنوان بخش جدید';
-    const warn = r.masked_count ? ' · ' + nf.format(r.masked_count) + ' مقدار حساس یا شخصی ماسک شد (' + r.findings.join('، ') + ')' : '';
-    $('#kbImportNote').textContent = 'فایل Word خوانده شد · ' + where + ' · اطمینان تطبیق: ' + (r.level || 'نامشخص') + warn + '. پیش‌نویس را بازبینی کنید و سپس «پیش‌نمایش» را بزنید.';
-    return;
+    r = await api('POST', '/api/knowledge/import/suggest', { filename: file.name, data: await kbFileBase64(file) });
+  } else {
+    r = await api('POST', '/api/knowledge/import/suggest', { text: raw, filename: file.name });
   }
-  const r = await api('POST', '/api/knowledge/import/suggest', { text: raw, filename: file ? file.name : '' });
-  $('#kbAddTitle').value = r.title;
-  $('#kbAddBody').value = r.draft;
-  kbImportTarget = r.target.kind === 'service' ? r.target.title : '';
-  const where = kbImportTarget ? 'داخل سرویس «' + kbImportTarget + '»' : 'به‌عنوان بخش جدید';
-  const warn = r.masked_count ? ' · ' + nf.format(r.masked_count) + ' مقدار حساس یا شخصی ماسک شد (' + r.findings.join('، ') + ')' : '';
-  $('#kbImportNote').textContent = 'پیشنهاد: ' + where + ' · اطمینان تطبیق: ' + (r.level || 'نامشخص') + warn + '. پیش‌نمایش را ببینید و متن را بازبینی کنید.';
-}));
+  const type = $('#kbAddType').value;
+  if (type === 'faq') {
+    $('#kbAddQ').value = r.title || file.name.replace(/\.[^.]+$/, '');
+    $('#kbAddA').value = r.draft || '';
+  } else {
+    $('#kbAddTitle').value = r.title || file.name.replace(/\.[^.]+$/, '');
+    $('#kbAddBody').value = r.draft || '';
+  }
+  const where = r.target && r.target.kind === 'service' ? 'پیشنهاد سرویس «' + r.target.title + '»' : 'پیش‌نویس آماده شد';
+  const findings = Array.isArray(r.findings) ? r.findings : [];
+  const warn = r.masked_count ? ' · ' + nf.format(r.masked_count) + ' مقدار حساس یا شخصی ماسک شد' + (findings.length ? ' (' + findings.join('، ') + ')' : '') : '';
+  $('#kbAddFileNote').textContent = 'فایل «' + file.name + '» خوانده شد؛ ' + where + ' · اطمینان تطبیق: ' + (r.level || 'نامشخص') + warn + '. متن را بازبینی و سپس پیش‌نمایش کنید.';
+}
+$('#kbAddFileButton').addEventListener('click', () => $('#kbAddFile').click());
+$('#kbAddFile').addEventListener('change', (e) => {
+  const input = e.target, file = input.files && input.files[0];
+  input.value = '';
+  if (!file) return;
+  guard($('#kbAddFileButton'), () => kbImportFile(file));
+});
 
 async function loadKbVersions() {
   const vs = await api('GET', '/api/knowledge/versions'), box = clear($('#kbVersions'));

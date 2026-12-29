@@ -24,6 +24,34 @@ from .util import (
 
 logger = logging.getLogger("support-bot.pipeline")
 
+_BUSINESS_ERROR_CODE_RE = re.compile(
+    r"(?:\(\s*(?P<paren>[0-9]{3,10})\s*\)|"
+    r"\b(?:کد|شماره)\s+خطا\s*[:#]?\s*(?P<label>[0-9]{3,10}))"
+    r"[\s.!؟؛!?\)\]}\"'»”\u200e\u200f]*\Z",
+)
+_ERROR_WORD_RE = re.compile(r"\b(?:خطا(?:ی|ها|های)?|ارور|errors?)\b")
+_HTTP_STATUS_RE = re.compile(r"\b(?:http(?:/\d+(?:\.\d+)?)?|status(?: code)?)\s*(?:error\s*)?[:=(]?\s*[45][0-9]{2}\b")
+
+
+def _business_error_code(text: str) -> Optional[str]:
+    """Extract a trailing business-error code from a service error message."""
+    normalized = normalize(text)
+    match = _BUSINESS_ERROR_CODE_RE.search(normalized)
+    if not match or _HTTP_STATUS_RE.search(normalized):
+        return None
+    prefix = normalized[:match.start()]
+    if match.group("paren") and not _ERROR_WORD_RE.search(prefix.rstrip().rsplit("\n", 1)[-1]):
+        return None
+    code = match.group("paren") or match.group("label")
+    return None if 400 <= int(code) <= 599 else code
+
+
+def _business_error_reply(code: str) -> str:
+    return (
+        f"این پیام دارای کد خطای {code} است و نشان‌دهندهٔ خطای کسب‌وکار یا اعتبارسنجی سامانه است، "
+        "نه خرابی وب‌سرویس. لطفاً متن کامل خطا و کد خطا را از پشتیبانی همان سامانه پیگیری کنید."
+    )
+
 
 def build_operator_notification(chat_id: Any, user_name: str, question: str, analysis: str, username: str = "", followup: bool = False, ticket_id: Any = None) -> str:
     return (
@@ -356,6 +384,23 @@ def step_length(ctx: Ctx) -> Optional[Outcome]:
             route="rate.long", banner=False, log_question=ctx.text[:200] + "…", log_answer="",
         )
     return None
+
+
+def step_business_error_code(ctx: Ctx) -> Optional[Outcome]:
+    """Route service messages ending in a business error code without calling the model."""
+    if ctx.forced_model:
+        return None
+    code = _business_error_code(ctx.text)
+    if not code:
+        return None
+    text = _business_error_reply(code)
+    return Outcome(
+        text=text,
+        route="rule.direct",
+        note=f"کد خطای کسب‌وکار: {code}",
+        log_answer=text,
+        history=_pair(ctx.text, _json_reply(text)),
+    )
 
 
 def step_route_fix(ctx: Ctx) -> Optional[Outcome]:
@@ -782,6 +827,7 @@ PIPELINE: List[Tuple[str, Callable[[Ctx], Optional[Outcome]]]] = [
     ("اصلاح مسیر دستی (پاسخ از مدل)", step_route_fix),
     ("اصلاح مسیر دستی (پرسش متداول معین)", step_route_fix_faq),
     ("اصلاح پاسخ توسط کارشناس", step_correction),
+    ("کد خطای کسب‌وکار در انتهای پیام", step_business_error_code),
     ("پاسخ ثابت قاعدهٔ کارشناس", step_rule_direct),
     ("بی‌ربط", step_off_topic),
     ("اطلاعیه هدفمند", step_announcement),

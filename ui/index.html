@@ -609,9 +609,6 @@
         <div class="actions">
           <button type="button" id="kbSave" class="primary">ذخیره</button>
           <button type="button" id="kbValidate" class="ghost">بررسی ساختار</button>
-          <button type="button" id="kbReload" class="ghost">بارگذاری دوباره از فایل</button>
-          <button type="button" id="kbUpload" class="ghost">بارگذاری فایل Markdown</button>
-          <input type="file" id="kbFile" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden>
         </div>
         <div id="kbReport" aria-live="polite"></div>
       </div>
@@ -621,14 +618,16 @@
         <select id="kbAddType">
           <option value="service">سرویس جدید</option>
           <option value="section">بخش عمومی</option>
-          <option value="faq">پرسش متداول (داخل متن مستندات)</option><option value="doc">از فایل یا متن خام</option>
+          <option value="faq">پرسش متداول (داخل متن مستندات)</option>
         </select>
+        <div class="actions"><button type="button" id="kbAddFileButton" class="ghost">افزودن از فایل</button><input id="kbAddFile" type="file" accept=".docx,.txt,.md,.markdown,.json,.xml,.http,.sh,.text,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden></div>
+        <p id="kbAddFileNote" class="hint" role="status" aria-live="polite"></p>
         <div id="kbAddTitleBox"><label for="kbAddTitle" id="kbAddTitleLabel">نام سرویس</label><input id="kbAddTitle" type="text" maxlength="120"></div>
         <div id="kbAddTargetBox" hidden><label for="kbAddTarget">قرار گرفتن در</label><select id="kbAddTarget"></select></div>
         <div id="kbAddQBox" hidden><label for="kbAddQ">پرسش</label><input id="kbAddQ" type="text" maxlength="500"></div>
         <div id="kbAddABox" hidden><label for="kbAddA">پاسخ</label><textarea id="kbAddA" rows="4" maxlength="4000"></textarea></div>
         <div id="kbAddAliasBox" hidden><label for="kbAddAliases">عبارت‌های مشابه (هر خط یکی، اختیاری)</label><textarea id="kbAddAliases" rows="2"></textarea></div>
-        <div id="kbImportBox" hidden><label for="kbImportFile">فایل (اختیاری)</label><input id="kbImportFile" type="file" accept=".docx,.txt,.md,.json,.xml,.http,.sh,.text,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document"><p class="hint">فایل Word با قالب `.docx` خوانده می‌شود و پیش از ذخیره، متن و جای‌گذاری آن را می‌توانید بازبینی کنید.</p><label for="kbImportRaw">یا متن خام را اینجا بچسبانید</label><textarea id="kbImportRaw" rows="6" maxlength="200000"></textarea><div class="actions"><button type="button" id="kbImportSuggest" class="ghost">خواندن فایل و ساخت پیش‌نویس</button></div><p id="kbImportNote" class="hint" role="status" aria-live="polite"></p></div><div id="kbAddBodyBox"><label for="kbAddBody">متن</label><textarea id="kbAddBody" rows="8" maxlength="200000"></textarea></div>
+        <div id="kbAddBodyBox"><label for="kbAddBody">متن</label><textarea id="kbAddBody" rows="8" maxlength="200000"></textarea></div>
         <div class="actions"><button type="button" id="kbAddPreview" class="ghost">پیش‌نمایش</button><button type="button" id="kbAddApply" class="primary">افزودن به پایگاه دانش</button></div>
         <pre id="kbAddOut" class="diff" hidden></pre>
       </div>

@@ -15,7 +15,7 @@ from typing import Dict, Optional
 
 from . import release as _release
 
-VERSION = "8.6.6"
+VERSION = "8.6.9"
 RELEASE_DATE = date(2026, 12, 29)  # تاریخ میلادی
 
 OVERRIDE_META_KEY = _release.LEGACY_META_KEY

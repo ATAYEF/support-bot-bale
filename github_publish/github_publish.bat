@@ -2,7 +2,7 @@
 setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
 
-rem Publish the built SupportBot package (ZIP + signed manifest.json) to GitHub Releases.
+rem Publish the built SupportBot runtime tree and signed incremental manifest to GitHub.
 rem Publishes update assets through the already authenticated Git client.
 
 set "ROOT=%~dp0.."
@@ -30,29 +30,29 @@ if not defined VERSION (
   echo [ERROR] Could not read VERSION from backend\version.py.
   goto :error
 )
-set "PACKAGE=%~dp0SupportBot-%VERSION%-win64.zip"
-if not exist "%PACKAGE%" (
-  echo [INFO] Package for version %VERSION% was not found. Building it now...
+set "RUNTIME=%~dp0SupportBot"
+if not exist "%RUNTIME%\SupportBot.exe" (
+  echo [INFO] Runtime tree for version %VERSION% was not found. Building it now...
   call "%ROOT%\exe_build\build_exe.bat"
   if errorlevel 1 goto :error
 )
-if not exist "%PACKAGE%" (
-  echo [ERROR] Package was not created: %PACKAGE%
+if not exist "%RUNTIME%\SupportBot.exe" (
+  echo [ERROR] Runtime tree was not created: %RUNTIME%
   echo [ERROR] Run exe_build\build_exe.bat and check the build output.
   goto :error
 )
 if not defined DRY_RUN (
-  echo [1/5] Copying package...
-  mkdir "%ROOT%\updates" >nul 2>&1
-  copy /y "%PACKAGE%" "%ROOT%\updates\" || goto :error
-  echo [2/5] Preparing manifest...
+  echo [1/5] Copying runtime files...
+  robocopy "%RUNTIME%" "%ROOT%\updates" /MIR /XD data /XF .env .env.* bot_data.sqlite3 bot_data.sqlite3-shm bot_data.sqlite3-wal admin_settings.json llm_tokens.json admin_access.json history_archive.csv >nul
+  if errorlevel 8 goto :error
+  echo [2/5] Preparing signed manifest...
   %PYTHON% "%ROOT%\exe_build\publish_github.py" --git
   if errorlevel 1 goto :error
   copy /y "%~dp0manifest.json" "%ROOT%\updates\manifest.json" || goto :error
   pushd "%ROOT%"
   echo [3/5] Staging project changes and update files...
   git add -u
-  git add -f updates\SupportBot-%VERSION%-win64.zip updates\manifest.json
+  git add -f updates
   if errorlevel 1 (popd & goto :error)
   git diff --cached --quiet
   if errorlevel 1 (

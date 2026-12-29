@@ -60,6 +60,18 @@ def version_file(path: Path, value: str) -> None:
     path.write_text(f'''VSVersionInfo(\n  ffi=FixedFileInfo(filevers=({value.replace('.', ',')}, 0), prodvers=({value.replace('.', ',')}, 0), mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),\n  kids=[StringFileInfo([StringTable('040904B0', [StringStruct('CompanyName', 'SupportBot'), StringStruct('FileDescription', 'SupportBot'), StringStruct('FileVersion', '{value}'), StringStruct('ProductName', 'SupportBot'), StringStruct('ProductVersion', '{value}')])]), VarFileInfo([VarStruct('Translation', [1033, 1200])])]\n)\n''', encoding="utf-8")
 
 
+def runtime_files(package_dir: Path) -> dict[str, dict[str, int | str]]:
+    files: dict[str, dict[str, int | str]] = {}
+    for path in package_dir.rglob("*"):
+        if not path.is_file() or is_secret_env_file(path):
+            continue
+        relative = path.relative_to(package_dir).as_posix()
+        if relative == "SupportBotUpdater.exe" or "data" in relative.split("/") or relative.split("/", 1)[0] in PRESERVED_DATA_FILES:
+            continue
+        files[relative] = {"size": path.stat().st_size, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    return files
+
+
 def main() -> None:
     current = version()
     if BUILD.exists(): shutil.rmtree(BUILD)
@@ -91,9 +103,8 @@ def main() -> None:
             if path.is_file() and not is_secret_env_file(path) and path.name not in PRESERVED_DATA_FILES and path.parent.name != "data":
                 archive.write(path, Path(APP) / path.relative_to(package_dir))
     digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
-    manifest = {"schema": 1, "app": APP, "version": current, "min_updater_version": "1.0.0",
-                "package_url": os.getenv("SUPPORTBOT_PACKAGE_URL", ""), "package_sha256": digest,
-                "package_size": zip_path.stat().st_size, "release_notes": "", "signature": ""}
+    manifest = {"schema": 2, "app": APP, "version": current, "min_updater_version": "2.0.0",
+                "base_url": "", "files": runtime_files(package_dir), "release_notes": "", "signature": ""}
     PUBLISH.joinpath("manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Created {zip_path}")
 
