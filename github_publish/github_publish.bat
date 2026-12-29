@@ -62,8 +62,7 @@ if not defined DRY_RUN (
   ) else (
     echo [4/5] No changes to commit.
   )
-  echo [5/5] Pushing to GitHub...
-  git push origin HEAD:claude-ui
+  call :push_with_retry
   if errorlevel 1 (popd & goto :error)
   popd
 ) else (
@@ -84,3 +83,15 @@ exit /b 1
 :success
 if not defined NO_PAUSE pause
 exit /b 0
+
+:push_with_retry
+set "PUSH_ATTEMPT=0"
+:push_loop
+set /a PUSH_ATTEMPT+=1
+echo [5/5] Pushing to GitHub (attempt %PUSH_ATTEMPT%/3)...
+git -c http.version=HTTP/1.1 push origin HEAD:claude-ui
+if not errorlevel 1 exit /b 0
+if %PUSH_ATTEMPT% GEQ 3 exit /b 1
+echo [INFO] Push failed; retrying in 5 seconds...
+timeout /t 5 /nobreak >nul
+goto :push_loop
