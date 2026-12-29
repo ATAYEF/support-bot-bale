@@ -2064,7 +2064,13 @@ function userBubble(r, chatId) {
     alt: 'تصویر ارسال‌شده توسط کاربر', loading: 'lazy'
   }) : null;
   const caption = r.question && r.question !== '[تصویر]' ? h('div', { class: 'chat-user-caption', text: r.question }) : null;
-  const b = h('div', { class: 'bubble user' }, image, caption || (!image ? r.question : null));
+  const imageAction = r.media_src ? h('div', { class: 'bubble-actions' },
+    h('button', {
+      type: 'button', class: 'ghost small', text: 'مشاهده تصویر',
+      title: 'باز کردن تصویر در تب جدید',
+      onclick: () => window.open(r.media_src, '_blank', 'noopener,noreferrer')
+    })) : null;
+  const b = h('div', { class: 'bubble user' }, image, caption || (!image ? r.question : null), imageAction);
   b.style.setProperty('--u', String(userHue(chatId)));
   return b;
 }

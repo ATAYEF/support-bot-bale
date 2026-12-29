@@ -2062,7 +2062,7 @@ class AdminAPI:
 
 # ═══ admin_server — سرور HTTP پنل مدیریت: فایل‌های ایستا + APIهای JSON. پیش‌فرض فقط روی همین رایانه؛ با ADMIN_HOST و ADMIN_PASSWORD از سیستم دیگر هم با رمز در دسترس است. ═══
 CSP = (
-    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; "
     "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
 STATIC_TYPES = {

@@ -20,7 +20,7 @@ from typing import Any, Dict, Optional
 
 logger = logging.getLogger("bot.release")
 
-META_KEY = "release_info"            # منبع حقیقت: {"version": "8.5.9", "updated_at_iso": "2026-10-27"}
+META_KEY = "release_info"            # منبع حقیقت: {"version": "8.6.4", "updated_at_iso": "2026-12-28"}
 LEGACY_META_KEY = "version_override"  # کلید نسخه‌های قبلی (تغییر دستی)؛ فقط برای انتقال خودکار خوانده می‌شود
 FALLBACK_VERSION = "1.0.0"
 _VERSION_RE = re.compile(r"\d+(\.\d+){1,3}")

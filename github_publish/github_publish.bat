@@ -19,14 +19,32 @@ if not defined PYTHON (
 )
 
 set "DRY_RUN="
-for %%A in (%*) do if /i "%%~A"=="--dry-run" set "DRY_RUN=1"
+set "NO_PAUSE="
+for %%A in (%*) do (
+  if /i "%%~A"=="--dry-run" set "DRY_RUN=1"
+  if /i "%%~A"=="--no-pause" set "NO_PAUSE=1"
+)
 set "VERSION="
 for /f "tokens=2 delims== " %%V in ('findstr /c:"VERSION =" "%ROOT%\backend\version.py"') do set "VERSION=%%~V"
-if not defined VERSION goto :error
+if not defined VERSION (
+  echo [ERROR] Could not read VERSION from backend\version.py.
+  goto :error
+)
+set "PACKAGE=%~dp0SupportBot-%VERSION%-win64.zip"
+if not exist "%PACKAGE%" (
+  echo [INFO] Package for version %VERSION% was not found. Building it now...
+  call "%ROOT%\exe_build\build_exe.bat"
+  if errorlevel 1 goto :error
+)
+if not exist "%PACKAGE%" (
+  echo [ERROR] Package was not created: %PACKAGE%
+  echo [ERROR] Run exe_build\build_exe.bat and check the build output.
+  goto :error
+)
 if not defined DRY_RUN (
   echo [1/5] Copying package...
   mkdir "%ROOT%\updates" >nul 2>&1
-  copy /y "%~dp0SupportBot-%VERSION%-win64.zip" "%ROOT%\updates\" || goto :error
+  copy /y "%PACKAGE%" "%ROOT%\updates\" || goto :error
   echo [2/5] Preparing manifest...
   %PYTHON% "%ROOT%\exe_build\publish_github.py" --git
   if errorlevel 1 goto :error
@@ -60,9 +78,9 @@ goto :success
 :error
 echo.
 echo [ERROR] GitHub publish failed.
-if /i not "%~1"=="--no-pause" pause
+if not defined NO_PAUSE pause
 exit /b 1
 
 :success
-if /i not "%~1"=="--no-pause" pause
+if not defined NO_PAUSE pause
 exit /b 0

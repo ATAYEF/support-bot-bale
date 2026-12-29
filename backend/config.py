@@ -16,10 +16,16 @@ BASE_DIR = Path(sys.executable).resolve().parent if IS_FROZEN else Path(__file__
 RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", BASE_DIR)) if IS_FROZEN else BASE_DIR
 _LOCAL_APP_DATA = Path(os.getenv("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
 USER_DATA_DIR = Path(os.getenv("SUPPORTBOT_DATA_DIR") or (BASE_DIR if IS_FROZEN else BASE_DIR / "data"))
+FROZEN_DATA_DIR = USER_DATA_DIR / "data"
+DATA_FILE_NAMES = (
+    "Knowledge_Base.md", "Dify_Knowledge_Base.md", "faq_aliases.txt", "synonyms.txt",
+    "announcements.json", "answer_memory.txt", "faqs.json", "irrelevant.json", "tickets.json",
+    "chat_logs.csv", "history_archive.csv",
+)
 
 
 def migrate_frozen_install_data() -> None:
-    if not IS_FROZEN or BASE_DIR == USER_DATA_DIR or not BASE_DIR.is_dir():
+    if not IS_FROZEN or not BASE_DIR.is_dir():
         return
     USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
     for name in ("bot_data.sqlite3", "admin_settings.json", "llm_tokens.json", "admin_access.json", "history_archive.csv"):
@@ -27,12 +33,19 @@ def migrate_frozen_install_data() -> None:
         target = USER_DATA_DIR / name
         if source.is_file() and not target.exists():
             shutil.copy2(source, target)
-    old_data = BASE_DIR / "data"
-    if old_data.is_dir():
-        for source in old_data.iterdir():
-            target = USER_DATA_DIR / source.name
-            if source.is_file() and not target.exists():
-                shutil.copy2(source, target)
+    target_data = FROZEN_DATA_DIR
+    target_data.mkdir(parents=True, exist_ok=True)
+    for source_dir in (BASE_DIR / "data", RESOURCE_DIR / "data"):
+        if source_dir.is_dir():
+            for source in source_dir.iterdir():
+                target = target_data / source.name
+                if source.is_file() and not target.exists():
+                    shutil.copy2(source, target)
+    for name in DATA_FILE_NAMES:
+        source = BASE_DIR / name
+        target = target_data / name
+        if source.is_file() and not target.exists():
+            shutil.copy2(source, target)
 
 
 def load_dotenv(path: "Path | None" = None) -> None:
@@ -111,14 +124,15 @@ def _data_file(*names: str) -> str:
     if IS_FROZEN:
         USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
         for name in names:
-            user_file = USER_DATA_DIR / name
+            FROZEN_DATA_DIR.mkdir(parents=True, exist_ok=True)
+            user_file = FROZEN_DATA_DIR / name
             if user_file.is_file():
                 return str(user_file)
             seed = next((candidate for candidate in (RESOURCE_DIR / "data" / name, RESOURCE_DIR / name) if candidate.is_file()), None)
             if seed is not None:
                 shutil.copy2(seed, user_file)
                 return str(user_file)
-        return str(USER_DATA_DIR / names[0])
+        return str(FROZEN_DATA_DIR / names[0])
     folders = [BASE_DIR / "data", BASE_DIR]
     for folder in folders:
         for name in names:
@@ -156,7 +170,7 @@ class Settings:
         self.faq_aliases_file = _s("FAQ_ALIASES_FILE") or _data_file("faq_aliases.txt")
         self.synonyms_file = _s("SYNONYMS_FILE") or _data_file("synonyms.txt")  # مترادف‌ها برای بازیابی: هر خط «واژه | مترادف | ...»
         self.db_file = _s("DB_FILE") or str(USER_DATA_DIR / "bot_data.sqlite3" if IS_FROZEN else BASE_DIR / "bot_data.sqlite3")
-        self.data_dir = _s("DATA_DIR") or str(USER_DATA_DIR if IS_FROZEN else BASE_DIR / "data")
+        self.data_dir = _s("DATA_DIR") or str(FROZEN_DATA_DIR if IS_FROZEN else BASE_DIR / "data")
         self.admin_settings_file = _s("ADMIN_SETTINGS_FILE") or str(USER_DATA_DIR / "admin_settings.json" if IS_FROZEN else BASE_DIR / "admin_settings.json")
         # فایل‌های نسخه‌ی قبلی؛ فقط یک بار به پایگاه داده منتقل می‌شوند
         self.legacy_history_file = _s("HISTORY_FILE") or _legacy("chat_history.csv")
