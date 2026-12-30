@@ -1399,7 +1399,16 @@ class AdminAPI:
         return self._version_view()
 
     def update_check(self, **_: Any) -> dict:
-        return updater.check_update()
+        try:
+            return updater.check_update()
+        except Exception as exc:
+            logger.warning("بررسی بروزرسانی ناموفق بود: %s", exc)
+            return {
+                "supported": False,
+                "update_available": False,
+                "current_version": release.info()["version"],
+                "message": f"بررسی بروزرسانی ناموفق بود: {exc}",
+            }
 
     def update_install(self, **_: Any) -> dict:
         result = updater.schedule_update()

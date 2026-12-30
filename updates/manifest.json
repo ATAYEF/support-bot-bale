@@ -1,13 +1,13 @@
 {
   "schema": 2,
   "app": "SupportBot",
-  "version": "8.6.9",
+  "version": "8.6.10",
   "min_updater_version": "2.0.0",
   "base_url": "https://raw.githubusercontent.com/ATAYEF/support-bot-bale/claude-ui/updates/",
   "files": {
     "SupportBot.exe": {
-      "size": 3302147,
-      "sha256": "b41fe01a1da950a74903a7addff14dfd3f4fb46265c6bd0ce3f6a835eed3c3ab"
+      "size": 3302423,
+      "sha256": "f73a57957394e48b94173e41b417a2fceeb864127fc5b571e31768c7771ff238"
     },
     "_internal/81d243bd2c585b0f4821__mypyc.cp313-win_amd64.pyd": {
       "size": 218624,
@@ -170,8 +170,8 @@
       "sha256": "f9c5943d9f65a28e38caef8b0d69ab03f4a57d5eca77c6395dd3eed772eab099"
     },
     "_internal/ui/admin.js": {
-      "size": 239431,
-      "sha256": "b4ad9137a3151b14f8c9ddae03a08757839a51658e3404fa8933fa9846422404"
+      "size": 237416,
+      "sha256": "61ffbbba5b7678d0a8b8f707e03873d566c50548dd29d5e854e83111cfa8878a"
     },
     "_internal/ui/apple-touch-icon.png": {
       "size": 26073,
@@ -186,8 +186,8 @@
       "sha256": "5bbd60ee4928a114ae54e3dced05de1ecdb0898abdab20fe5bbb88241b0b2dac"
     },
     "_internal/ui/index.html": {
-      "size": 72276,
-      "sha256": "39cdf68a6f872dde436dba83599598749d651fe42ac894d886e2546dce611d06"
+      "size": 71465,
+      "sha256": "74d6fd4e05e82cfd030abfadd4cffe7ab6b987eda6408eb61c574d8e12d68c95"
     },
     "_internal/ui/login.js": {
       "size": 489,
@@ -223,5 +223,5 @@
     }
   },
   "release_notes": "",
-  "signature": "fraiAXe8/bOEHOt5Y4A5kfeenpTziBee18p8i0dDeaqqard4sbWzMsw45kuS2sjsqffX/CVd/Eff3SDQjN2xAg=="
+  "signature": "d60Q9eJbbbPA01nF+tgrjyiFstg3HWrAYAWrd5K7jq8txF3ceT1SNMiuxJhwA4xvL4Ow2nq+RSOEHPAR+BKOCg=="
 }

@@ -313,6 +313,30 @@ async function refreshHealth() {
 /* ---------- نمای کلی ---------- */
 const GROUP_LABELS = { filtered: 'بی‌ربط', faq: 'پاسخ از FAQ', cache: 'پاسخ از حافظه', model: 'پاسخ از مدل', referral: 'ارجاع به کارشناس', rate: 'محدودیت نرخ', other: 'سایر' };
 let verFormReady = false;
+function updateResultMessage(result) {
+  return result.supported
+    ? (result.update_available ? 'نسخه ' + result.available_version + ' آماده دریافت است.' : 'نسخه برنامه به‌روز است.')
+    : (result.message || 'بروزرسانی در دسترس نیست.');
+}
+async function checkForUpdate(announce = false) {
+  const status = $('#updateStatus'), install = $('#updateInstall');
+  status.textContent = 'در حال بررسی بروزرسانی…';
+  install.hidden = true;
+  try {
+    const result = await api('GET', '/api/update/check');
+    const message = updateResultMessage(result);
+    status.textContent = message;
+    install.hidden = !result.update_available;
+    if (announce) toast(message, result.supported || !result.message ? undefined : 'error');
+    return result;
+  } catch (e) {
+    const message = e && e.message ? e.message : 'بررسی بروزرسانی ناموفق بود.';
+    status.textContent = message;
+    install.hidden = true;
+    toast(message, 'error');
+    return null;
+  }
+}
 async function loadVersionCard() {
   const card = $('#versionCard');
   let v;
@@ -322,19 +346,10 @@ async function loadVersionCard() {
   $('#verNumber').value = v.code_version || v.version || '';
   $('#verDate').placeholder = v.updated_at;
   if (!verFormReady) { $('#verDate').value = ''; verFormReady = true; }
-  try {
-    const u = await api('GET', '/api/update/check');
-    const status = $('#updateStatus'), install = $('#updateInstall');
-    status.textContent = u.supported ? (u.update_available ? 'نسخه ' + u.available_version + ' آماده است.' : 'این نسخه به‌روز است.') : (u.message || 'بروزرسانی در دسترس نیست.');
-    install.hidden = !u.update_available;
-  } catch (e) { $('#updateStatus').textContent = e.message || 'بررسی بروزرسانی ناموفق بود.'; }
+  await checkForUpdate();
 }
 
-$('#updateCheck').addEventListener('click', () => guard($('#updateCheck'), async () => {
-  const u = await api('GET', '/api/update/check');
-  $('#updateStatus').textContent = u.supported ? (u.update_available ? 'نسخه ' + u.available_version + ' آماده است.' : 'این نسخه به‌روز است.') : (u.message || 'بروزرسانی در دسترس نیست.');
-  $('#updateInstall').hidden = !u.update_available;
-}));
+$('#updateCheck').addEventListener('click', () => guard($('#updateCheck'), () => checkForUpdate(true)));
 $('#updateInstall').addEventListener('click', () => guard($('#updateInstall'), async () => {
   if (!(await askConfirm('نسخه جدید دریافت و برنامه پس از نصب دوباره اجرا شود؟'))) return;
   const progress = $('#updateProgress');
@@ -509,15 +524,7 @@ $('#updateShortcut').addEventListener('click', () => guard($('#updateShortcut'),
   await showSection('overview');
   const card = $('#versionCard');
   if (card) card.hidden = false;
-  const status = $('#updateStatus');
-  status.textContent = 'در حال بررسی بروزرسانی…';
-  const result = await api('GET', '/api/update/check');
-  const message = result.supported
-    ? (result.update_available ? 'نسخه ' + result.available_version + ' آماده دریافت است.' : 'نسخه برنامه به‌روز است.')
-    : (result.message || 'بروزرسانی در دسترس نیست.');
-  status.textContent = message;
-  $('#updateInstall').hidden = !result.update_available;
-  toast(message, result.supported || !result.message ? undefined : 'error');
+  await checkForUpdate(true);
   card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }));
 
